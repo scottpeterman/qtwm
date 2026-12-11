@@ -111,11 +111,12 @@ fi
 # Screenshots: Print is the whole screen, Alt+Print the active window with its frame.
 pngsize() { od -An -tu1 -j16 -N8 "$1" | awk '{printf "%dx%d", $1*16777216+$2*65536+$3*256+$4, $5*16777216+$6*65536+$7*256+$8}'; }
 xdotool key Print
-check "Print saves a screenshot of the whole screen" "waitfor '[ \$(ls $SHOTS/*.png 2>/dev/null | wc -l) -ge 1 ]' 5 && [ \"\$(pngsize \$(ls $SHOTS/*.png | head -1))\" = 1280x800 ]"
+shotsize() { local f; f=$(ls $SHOTS/$1 2>/dev/null | head -1); [ -n "$f" ] && pngsize "$f"; }
+check "Print saves a screenshot of the whole screen" "waitfor '[ \"\$(shotsize \"qtwm-*[0-9].png\")\" = 1280x800 ]' 5"
 wmctrl -i -a "$ONE"; sleep 0.4
 FW=$(xwininfo -id "$(xwininfo -id "$ONE" -tree | awk '/Parent window id:/ {print $4}')" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w "x" h}')
 xdotool key alt+Print
-check "Alt+Print saves the active window with its frame ($FW)" "waitfor 'ls $SHOTS/*-xterm.png >/dev/null 2>&1' 5 && [ \"\$(pngsize \$(ls $SHOTS/*-xterm.png | head -1))\" = $FW ]"
+check "Alt+Print saves the active window with its frame ($FW)" "waitfor '[ \"\$(shotsize \"*-xterm.png\")\" = $FW ]' 5"
 
 # Close.
 wmctrl -i -a "$ONE"; sleep 0.4

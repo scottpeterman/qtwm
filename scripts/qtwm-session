@@ -73,6 +73,11 @@ if [ "${QTWM_DARK:-1}" != 0 ]; then
     fi
 fi
 
+# Your own start-up programs (a panel, a compositor, ...): ~/.config/qtwm/autostart, if it's executable.
+# It runs in the background with this session's environment; see scripts/autostart.example.
+qtwm_autostart="${XDG_CONFIG_HOME:-$HOME/.config}/qtwm/autostart"
+[ -x "$qtwm_autostart" ] && "$qtwm_autostart" &
+
 # qtwm has no launcher yet, so start a terminal alongside it.
 xterm -bg "#10161e" -fg "#9ad" &
 

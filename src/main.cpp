@@ -23,6 +23,10 @@
 #include <QAction>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QSettings>
+#include <QDir>
+#include <QImage>
+#include <QTimer>
 #include <QStandardPaths>
 #include <QtMath>
 #include <QtGui/qguiapplication_platform.h>
@@ -405,6 +409,96 @@ static void launch(QStringList argv)
     wmlog("launch %s %s pid=%lld", p.program().toUtf8().constData(), ok ? "ok" : "FAILED", (long long)pid);
 }
 
+// ---- wallpaper --------------------------------------------------------------
+// The desktop background: an image (QTWM_WALLPAPER, or path= in ~/.config/qtwm/qtwm.conf [wallpaper]) drawn
+// on each monitor in a mode (fill, fit, center, tile, stretch), over a solid color. Painted into a pixmap
+// that becomes the root window's background, and published as _XROOTPMAP_ID / ESETROOT_PMAP_ID so
+// pseudo-transparent panels and terminals can use it. qtwm keeps the pixmap until it replaces it.
+static xcb_pixmap_t gWallPixmap = 0;
+
+static QString wallpaperSetting(const char *env, const char *key, const QString &fallback)
+{
+    QString v = qEnvironmentVariable(env);
+    if (!v.isEmpty())
+        return v;
+    QSettings s(QDir::homePath() + "/.config/qtwm/qtwm.conf", QSettings::IniFormat);
+    return s.value(QString("wallpaper/") + key, fallback).toString();
+}
+
+static void applyWallpaper()
+{
+    QString path = wallpaperSetting("QTWM_WALLPAPER", "path", QString());
+    QString mode = wallpaperSetting("QTWM_WALLPAPER_MODE", "mode", "fill").toLower();
+    QString color = wallpaperSetting("QTWM_BACKGROUND", "color", "#0b1016");
+    if (path.startsWith("~/"))
+        path = QDir::homePath() + path.mid(1);
+
+    auto *scr = xcb_setup_roots_iterator(xcb_get_setup(C)).data;
+    if (scr->root_depth != 24 && scr->root_depth != 32) {
+        wmlog("wallpaper: root depth %d not supported", scr->root_depth);
+        return;
+    }
+    QImage img;
+    if (!path.isEmpty() && !img.load(path))
+        wmlog("wallpaper: can't load %s", path.toUtf8().constData());
+
+    QRect vr = rootRect();
+    QImage canvas(vr.size(), QImage::Format_RGB32);
+    QColor bg(color.toLatin1().constData());
+    canvas.fill(bg.isValid() ? bg : QColor(0x0b, 0x10, 0x16));
+    if (!img.isNull()) {
+        QPainter p(&canvas);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        for (QScreen *s : QGuiApplication::screens()) {
+            QRect g = s->geometry().translated(-vr.topLeft());
+            p.save();
+            p.setClipRect(g);
+            if (mode == "tile") {
+                p.setBrushOrigin(g.topLeft());
+                p.fillRect(g, QBrush(img));
+            } else if (mode == "center") {
+                p.drawImage(g.center() - QPoint(img.width() / 2, img.height() / 2), img);
+            } else {
+                Qt::AspectRatioMode ar = mode == "stretch" ? Qt::IgnoreAspectRatio
+                                        : mode == "fit"     ? Qt::KeepAspectRatio
+                                                            : Qt::KeepAspectRatioByExpanding;  // fill
+                QSize sz = img.size().scaled(g.size(), ar);
+                QRect target(QPoint(0, 0), sz);
+                target.moveCenter(g.center());
+                p.drawImage(target, img);
+            }
+            p.restore();
+        }
+    }
+
+    // Upload in strips that fit the server's maximum request size. Format_RGB32 is 32 bits per pixel in
+    // host byte order, which is what a local 24/32-bit TrueColor server takes as a ZPixmap.
+    const int w = canvas.width(), h = canvas.height();
+    xcb_pixmap_t pm = xcb_generate_id(C);
+    xcb_create_pixmap(C, scr->root_depth, pm, ROOT, w, h);
+    xcb_gcontext_t gc = xcb_generate_id(C);
+    xcb_create_gc(C, gc, pm, 0, nullptr);
+    const uint32_t maxBytes = xcb_get_maximum_request_length(C) * 4 - 64;
+    const int rowsPer = std::max(1, int(maxBytes / uint32_t(canvas.bytesPerLine())));
+    for (int y = 0; y < h; y += rowsPer) {
+        int rows = std::min(rowsPer, h - y);
+        xcb_put_image(C, XCB_IMAGE_FORMAT_Z_PIXMAP, pm, gc, w, rows, 0, y, 0, scr->root_depth,
+                      rows * canvas.bytesPerLine(), canvas.constScanLine(y));
+    }
+    xcb_free_gc(C, gc);
+
+    xcb_change_window_attributes(C, ROOT, XCB_CW_BACK_PIXMAP, &pm);
+    xcb_clear_area(C, 0, ROOT, 0, 0, 0, 0);
+    for (const char *name : {"_XROOTPMAP_ID", "ESETROOT_PMAP_ID"})
+        xcb_change_property(C, XCB_PROP_MODE_REPLACE, ROOT, internAtom(name), XCB_ATOM_PIXMAP, 32, 1, &pm);
+    if (gWallPixmap)
+        xcb_free_pixmap(C, gWallPixmap);
+    gWallPixmap = pm;
+    xcb_flush(C);
+    wmlog("wallpaper: %s mode=%s color=%s %dx%d", path.isEmpty() ? "(none)" : path.toUtf8().constData(),
+          mode.toUtf8().constData(), color.toUtf8().constData(), w, h);
+}
+
 class WM;
 
 // ---- frame ----------------------------------------------------------------
@@ -598,6 +692,33 @@ public:
         setProp32(ROOT, A.NET_SUPPORTING_WM_CHECK, XCB_ATOM_WINDOW, {checkWindow});
         setProp32(checkWindow, A.NET_SUPPORTING_WM_CHECK, XCB_ATOM_WINDOW, {checkWindow});
         xcb_change_property(C, XCB_PROP_MODE_REPLACE, checkWindow, A.NET_WM_NAME, A.UTF8_STRING, 8, 4, "qtwm");
+
+        // ICCCM manager selection WM_S<screen>: xfce4-panel and others wait for its owner before starting.
+        // SubstructureRedirect on root already made sure no other WM runs, so this is a plain claim.
+        {
+            int screenNum = 0;
+            for (auto it = xcb_setup_roots_iterator(xcb_get_setup(C)); it.rem; xcb_screen_next(&it), ++screenNum)
+                if (it.data->root == ROOT)
+                    break;
+            xcb_atom_t wmSel = internAtom(QByteArray("WM_S" + QByteArray::number(screenNum)).constData());
+            xcb_set_selection_owner(C, checkWindow, wmSel, XCB_CURRENT_TIME);
+            auto *o = xcb_get_selection_owner_reply(C, xcb_get_selection_owner(C, wmSel), nullptr);
+            bool owned = o && o->owner == checkWindow;
+            free(o);
+            if (owned) {
+                // Announce it: a MANAGER client message to root (ICCCM 2.8).
+                xcb_client_message_event_t ev = {};
+                ev.response_type = XCB_CLIENT_MESSAGE;
+                ev.window = ROOT;
+                ev.type = internAtom("MANAGER");
+                ev.format = 32;
+                ev.data.data32[0] = XCB_CURRENT_TIME;
+                ev.data.data32[1] = wmSel;
+                ev.data.data32[2] = checkWindow;
+                xcb_send_event(C, 0, ROOT, XCB_EVENT_MASK_STRUCTURE_NOTIFY, reinterpret_cast<const char *>(&ev));
+            }
+            wmlog("WM_S%d selection %s", screenNum, owned ? "owned" : "NOT owned");
+        }
 
         setProp32(ROOT, A.NET_SUPPORTED, XCB_ATOM_ATOM,
                   {A.NET_SUPPORTED, A.NET_SUPPORTING_WM_CHECK, A.NET_CLIENT_LIST, A.NET_CLIENT_LIST_STACKING,
@@ -1638,6 +1759,7 @@ public:
                          [this] { QTimer::singleShot(MENU_CLOSE_MS, [this] { screenshot(nullptr); }); });
         QObject::connect(m->addAction(QString("Screenshot in %1 s").arg(SHOT_DELAY_MS / 1000)), &QAction::triggered,
                          [this] { QTimer::singleShot(SHOT_DELAY_MS, [this] { screenshot(nullptr); }); });
+        QObject::connect(m->addAction("Reload wallpaper"), &QAction::triggered, [] { applyWallpaper(); });
         m->addSeparator();
         QObject::connect(m->addAction("Exit qtwm"), &QAction::triggered, [] { QCoreApplication::quit(); });
         wmlog("root menu at %d,%d", at.x(), at.y());
@@ -2299,6 +2421,19 @@ int main(int argc, char **argv)
     }
     WM wm;
     wm.publishEwmh();
+    applyWallpaper();
+    // Repaint the wallpaper when monitors come, go or change size (debounced: RandR changes arrive in bursts).
+    auto *wallTimer = new QTimer(&app);
+    wallTimer->setSingleShot(true);
+    wallTimer->setInterval(300);
+    QObject::connect(wallTimer, &QTimer::timeout, [] { applyWallpaper(); });
+    auto watchScreen = [wallTimer](QScreen *s) {
+        QObject::connect(s, &QScreen::geometryChanged, wallTimer, qOverload<>(&QTimer::start));
+    };
+    for (QScreen *s : QGuiApplication::screens())
+        watchScreen(s);
+    QObject::connect(&app, &QGuiApplication::screenAdded, [=](QScreen *s) { watchScreen(s); wallTimer->start(); });
+    QObject::connect(&app, &QGuiApplication::screenRemoved, wallTimer, qOverload<>(&QTimer::start));
     wm.grabKeys();
     app.installNativeEventFilter(&wm);
 

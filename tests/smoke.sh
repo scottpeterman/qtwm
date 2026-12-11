@@ -42,6 +42,8 @@ wmstate() { prop "$1" WM_STATE | awk '/window state/ {print $3}'; }
 width()   { xwininfo -id "$1" | awk '/Width:/ {print $2}'; }
 
 check "qtwm is running and EWMH-detectable" "wmctrl -m | grep -q 'Name: qtwm'"
+check "qtwm owns the WM_S0 manager selection" "grep -q 'WM_S0 selection owned' $LOG"
+check "desktop background pixmap is published (_XROOTPMAP_ID)" "rootprop _XROOTPMAP_ID | grep -q 'pixmap id # 0x'"
 
 xterm -T one -geometry 70x16+60+60 -e sleep 600 & PIDS+=($!)
 ONE=$(wid one); sleep 0.6

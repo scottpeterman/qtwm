@@ -1,0 +1,14 @@
+#!/bin/bash
+# qtwm session start-up programs. Copy to ~/.config/qtwm/autostart and make it executable:
+#   mkdir -p ~/.config/qtwm && cp scripts/autostart.example ~/.config/qtwm/autostart && chmod +x ~/.config/qtwm/autostart
+# qtwm-session runs it in the background, with the session's environment (dark mode, private D-Bus bus),
+# just before qtwm starts. Start long-running programs with & so later lines run.
+
+# Xfce panel: launchers, task list, clock. It waits for qtwm to claim the screen, so starting it first is
+# fine. On first start it asks whether to use the default configuration (a top bar and a bottom launcher
+# dock) or one empty panel; remove the top bar later in Panel > Panel Preferences if you only want the dock.
+command -v xfce4-panel >/dev/null && xfce4-panel &
+
+# Other ideas:
+# tint2 &
+# picom &

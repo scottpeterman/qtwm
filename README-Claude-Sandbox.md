@@ -53,6 +53,13 @@ tests/apps.sh ./build/qtwm 58
   uses `gnome-terminal.real` when it exists, which takes the same arguments.
 - The sandbox's locale is `C`; the test switches to `C.UTF-8`, which GNOME Terminal requires.
 - Alacritty renders with Mesa's software rasterizer under Xvfb. That's fine for these checks.
+- The sandbox has no `XDG_RUNTIME_DIR`; the test makes a private one so Qt doesn't log a warning that
+  would show as WARN.
+- Results go to `/root/qtwm-logs/apps-latest/report.md`. To check the report itself, copy the script,
+  break one check with sed (for example `MAXIMIZED_VERT` to `MAXIMIZED_NOPE`, or add
+  `kill -SEGV $QTWM_PID` after `super+Down` for a qtwm crash and restart), and run the copy with
+  `QTWM_APPS_OUT` set to a scratch folder.
+- A full run of all eight apps takes about 50 seconds.
 
 ## Headless runs
 

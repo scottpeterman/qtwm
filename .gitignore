@@ -66,3 +66,12 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# CMake build trees
+build/
+build-*/
+
+# Editor and debug-log droppings
+*.log
+.vscode/
+.idea/

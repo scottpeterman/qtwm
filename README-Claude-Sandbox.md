@@ -1,0 +1,63 @@
+# Working on qtwm in a Claude sandbox
+
+Notes for a headless Linux sandbox session (no display, no GPU, Ubuntu-based).
+
+## Packages
+
+```bash
+apt-get install -y qt6-base-dev libxcb1-dev libxcb-cursor0 pkg-config cmake g++ xvfb xterm x11-utils xdotool imagemagick wmctrl
+```
+
+For the GTK test client: `apt-get install -y python3-gi gir1.2-gtk-3.0`.
+
+## Python version mismatch
+
+The sandbox's default `python3` may be a newer interpreter (for example `/usr/local/bin/python3`, 3.13)
+than the one the distro's `python3-gi` was built for. If `import gi` fails with
+"cannot import name '_gi' from partially initialized module", run the test client with the distro
+interpreter instead:
+
+```bash
+ls /usr/lib/python3/dist-packages/gi/_gi.cpython-*.so
+/usr/bin/python3.12 tests/gtkapp.py dialog quit
+```
+
+## Headless runs
+
+Use Xvfb, not Xephyr. Pick a display number that's free.
+
+```bash
+cmake -S . -B build && cmake --build build
+Xvfb :5 -screen 0 1100x700x24 & sleep 1
+export DISPLAY=:5
+QTWM_LOG=/tmp/qtwm.log ./build/qtwm & sleep 1
+xterm -geometry 60x12+40+40 & sleep 1
+```
+
+## Checking results without a screen
+
+- Frame geometry: `xwininfo -root -tree | grep '"qtwm": ("qtwm"'`. Frames are the top-level windows
+  with class qtwm, and each client is a child of its frame.
+- EWMH detection: `wmctrl -m` should print `Name: qtwm`.
+- Window state: `xprop -name "<title>" _NET_WM_STATE _NET_FRAME_EXTENTS _MOTIF_WM_HINTS`
+- Decisions: `cat /tmp/qtwm.log`
+- Screenshot: `import -window root /tmp/shot.png`, then crop and enlarge for detail
+  (`convert shot.png -crop WxH+X+Y -filter point -resize 200% zoom.png`).
+
+## Driving the mouse
+
+`xdotool` works against Xvfb. Points that are useful for a frame at `X,Y` with size `W,H`:
+
+- HUD title bar (move, or double-click to switch to porthole): `X+80, Y+13`
+- HUD close X: `X+W-12, Y+13`
+- HUD resize grip, inside the shaped area on the bottom border: `X+W-16, Y+H-4`
+- Porthole resize: anywhere in the rim right of the client
+
+The corner cuts are outside the window shape, so clicks there go to the window underneath.
+
+## Not available here
+
+- Firefox and Chromium are snaps on Ubuntu, and snaps don't run in the sandbox. Browser behavior has to
+  be checked on real hardware (`tests/browsers.sh`).
+- Real-hardware sessions (`startx`, login-screen session) can't be tested. Xvfb covers all of the
+  window-manager logic.

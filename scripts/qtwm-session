@@ -1,0 +1,26 @@
+#!/bin/bash
+# qtwm session wrapper: used by ~/.xinitrc (startx) and by the qtwm.desktop login-screen entry.
+#
+# Pins every toolkit to X11. Without this, GTK, Firefox and Electron apps started from a
+# text-console session can find another session's Wayland socket in $XDG_RUNTIME_DIR and
+# open their windows there instead of on this X display.
+unset WAYLAND_DISPLAY
+export XDG_SESSION_TYPE=x11
+export GDK_BACKEND=x11
+export QT_QPA_PLATFORM=xcb
+export MOZ_ENABLE_WAYLAND=0
+export ELECTRON_OZONE_PLATFORM_HINT=x11
+
+# Debug log: set QTWM_LOG yourself to override, or QTWM_LOG= (empty) to disable.
+export QTWM_LOG="${QTWM_LOG-$HOME/qtwm.log}"
+[ -z "$QTWM_LOG" ] && unset QTWM_LOG
+
+# qtwm has no launcher yet, so start a terminal alongside it.
+xterm -bg "#10161e" -fg "#9ad" &
+
+# Prefer an installed qtwm, fall back to the build tree next to this script.
+QTWM_BIN="$(command -v qtwm || true)"
+if [ -z "$QTWM_BIN" ]; then
+    QTWM_BIN="$(cd "$(dirname "$0")/.." && pwd)/build/qtwm"
+fi
+exec "$QTWM_BIN"

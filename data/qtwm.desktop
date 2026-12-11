@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=qtwm
+Comment=qtwm X11 window manager (proof of concept)
+Exec=qtwm-session
+TryExec=qtwm
+Type=Application
+DesktopNames=qtwm

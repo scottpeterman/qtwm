@@ -1,0 +1,4 @@
+# Copy to ~/.xinitrc, then from a text console (Ctrl+Alt+F3) run: startx
+# Quit by killing qtwm (pkill -x qtwm in the xterm); X exits with it.
+# Switch back to your normal desktop with Ctrl+Alt+F2 (or F1).
+exec "$HOME/qtwm/scripts/qtwm-session"

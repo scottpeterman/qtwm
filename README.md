@@ -1,5 +1,8 @@
 # qtwm
 
+> Current state, what's been verified where, the open dark-mode issue and the backlog are in
+> [docs/STATUS.md](docs/STATUS.md).
+
 A proof of concept for building your own X11 window manager, with frames you design yourself.
 
 Raw XCB does the window-manager work: substructure redirect, reparenting, focus, ICCCM and EWMH.
@@ -143,6 +146,10 @@ sudo apt install qt6-gtk-platformtheme
 
 ![Thunar, Mousepad, a Zenity dialog, a Qt app and the desktop menu in dark mode](docs/screenshots/dark-mode.png)
 
+**Known issue:** this works in the sandbox (screenshot above) but not yet on a real Ubuntu 26.04 `startx`
+session, where apps still come up light. Exporting `GTK_THEME=Adwaita:dark` in the terminal you launch
+apps from works around it. See [docs/STATUS.md](docs/STATUS.md) for what's known and the next checks.
+
 ## Using it
 
 There is no launcher. Start apps from a terminal with `&`, or run a panel such as tint2 from your
@@ -278,6 +285,7 @@ less ~/qtwm-logs/apps-latest/report.md
 - **No compositing**: shaped edges are 1-bit, so circles and diagonals are stair-stepped. Running a
   compositor such as `picom` and painting antialiased edges with an alpha channel would fix that.
 - **Frame style isn't remembered** across a qtwm restart.
+- **Dark mode doesn't yet reach apps on a real Ubuntu 26.04 session** (see Dark mode above).
 - **X11 only.** Many major distributions now ship Wayland-only GNOME sessions, but the Xorg server is still
   packaged on most distributions and runs Xfce, MATE, i3 and openbox. A Wayland version would be a
   compositor (wlroots or Smithay), not a port.

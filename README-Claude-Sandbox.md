@@ -103,6 +103,36 @@ hold Alt across the Tab so the cycle commits on the release: `xdotool keydown al
 
 The corner cuts are outside the window shape, so clicks there go to the window underneath.
 
+## Reproducing a startx session
+
+`xinit` with a throwaway home reproduces the real-hardware chain (xinit, `~/.xinitrc`, `qtwm-session`,
+its private D-Bus bus, qtwm, the startup xterm) under Xvfb:
+
+```bash
+apt-get install -y xinit
+H=$(mktemp -d /tmp/home.XXXX); mkdir -p $H/github; ln -s "$PWD" $H/github/qtwm
+printf 'exec "$HOME/github/qtwm/scripts/qtwm-session"\n' > $H/.xinitrc
+(cd $H && env -i HOME=$H PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin USER=root SHELL=/bin/bash LANG=C.UTF-8 TERM=linux xinit $H/.xinitrc -- /usr/bin/Xvfb :66 -screen 0 1280x800x24 &)
+```
+
+To see the environment qtwm gives programs it launches, add
+`export QTWM_TERMINAL=/tmp/dumpenv.sh` to that `.xinitrc` (a script that runs `env > /tmp/qtwm-launch-env.txt`)
+and press Super+Return. `/proc/PID/environ` only shows a process's environment from when it started,
+not changes it made to itself afterwards.
+
+## Lessons from real-hardware runs
+
+- **Set environment before starting a private D-Bus session.** `dbus-run-session` and every service it
+  starts for an app (the desktop portal, GNOME Terminal's server) take their environment from the moment
+  it starts. Exports after it don't reach them. This bit both `apps.sh` (portal file chooser on the user's
+  desktop) and `qtwm-session`.
+- **A `startx` session shares the user D-Bus bus with the desktop login** unless it starts its own.
+  Single-instance apps then hand their windows to copies on the desktop.
+- **The sandbox has Qt 6.4 and older GTK, libadwaita and Zenity.** The HP (Ubuntu 26.04) has much newer
+  ones. Zenity 4.2 uses the desktop portal for file choosers and Zenity 4.0 doesn't; Qt's GTK theme plugin
+  was rewritten in 6.5. Behavior that depends on these versions has to be confirmed on the HP.
+- **Results from the HP come back as zips** of `~/qtwm-logs/apps-*` folders or `~/qtwm-logs/shots`.
+
 ## Not available here
 
 - Firefox and Chromium are snaps on Ubuntu, and snaps don't run in the sandbox. Browser behavior has to

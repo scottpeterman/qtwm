@@ -38,6 +38,22 @@ display number; pick a free one.
 Give test xterms `-e sleep 600`: an interactive shell rewrites the title from its prompt, and the
 title is how the checks find windows.
 
+## App test
+
+`tests/apps.sh` runs real terminals and GTK apps under qtwm (see README, Testing). To install the apps:
+
+```bash
+apt-get install -y --no-install-recommends xfce4-terminal gnome-terminal konsole alacritty mousepad thunar zenity dbus-x11 at-spi2-core
+tests/apps.sh ./build/qtwm 58
+```
+
+- The sandbox runs as root, so Mousepad and Thunar show a red "root account" banner. It doesn't affect
+  the checks.
+- The `gnome-terminal` launcher is a Python script and hits the Python version mismatch above. The test
+  uses `gnome-terminal.real` when it exists, which takes the same arguments.
+- The sandbox's locale is `C`; the test switches to `C.UTF-8`, which GNOME Terminal requires.
+- Alacritty renders with Mesa's software rasterizer under Xvfb. That's fine for these checks.
+
 ## Headless runs
 
 Use Xvfb, not Xephyr. Pick a display number that's free.

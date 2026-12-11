@@ -170,6 +170,37 @@ Check the session wrapper's environment first.
 python3 tests/gtkapp.py dialog close-dialog fullscreen unfullscreen maximize unmaximize notification quit
 ```
 
+## Testing
+
+Both test scripts start their own Xvfb display, so they're safe to run from your normal desktop. Each
+prints PASS or FAIL per check and exits non-zero on any failure.
+
+```bash
+sudo apt install xvfb xdotool x11-utils wmctrl imagemagick
+```
+
+`tests/smoke.sh` checks qtwm's own behavior with xterms: client lists, WM_STATE, minimize and restore,
+focus fallback, the key bindings, Alt+Tab, size hints, panel struts and the save set.
+
+```bash
+tests/smoke.sh ./build/qtwm 57
+```
+
+`tests/apps.sh` runs real applications under qtwm. It tests whichever of these are installed and skips
+the rest: xterm, xfce4-terminal, GNOME Terminal, Konsole and Alacritty (typing reaches the shell, edge
+resize in the app's character steps, maximize and restore, Alt+F4), Mousepad (unsaved-changes dialog:
+transient, centered, keeps focus while modal, hands focus back), Thunar (minimize, Alt+Tab restore)
+and Zenity (file chooser and question dialog take keyboard focus).
+
+```bash
+tests/apps.sh ./build/qtwm 58
+tests/apps.sh ./build/qtwm 58 konsole mousepad
+```
+
+It runs inside its own D-Bus session with throwaway app settings, so apps can't hand off to copies
+running on your desktop, and your own configs are never read or written. Screenshots of each app and
+the apps' own output are saved to the folder it prints at the end.
+
 ## How it works
 
 - Qt already holds an XCB connection, so qtwm borrows it through `QNativeInterface::QX11Application`

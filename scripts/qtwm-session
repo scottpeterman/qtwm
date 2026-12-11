@@ -11,6 +11,20 @@ export QT_QPA_PLATFORM=xcb
 export MOZ_ENABLE_WAYLAND=0
 export ELECTRON_OZONE_PLATFORM_HINT=x11
 
+# Dark mode for apps, on by default; QTWM_DARK=0 turns it off. Everything here is scoped to this
+# session through environment variables: your desktop's own appearance settings aren't touched.
+if [ "${QTWM_DARK:-1}" != 0 ]; then
+    # GTK 3 and plain GTK 4 apps (Thunar, Mousepad, Firefox's dialogs).
+    export GTK_THEME=Adwaita:dark
+    # libadwaita apps (Zenity 4, newer GNOME apps) ignore GTK_THEME and follow this instead.
+    export ADW_DEBUG_COLOR_SCHEME=prefer-dark
+    # Qt apps take their colors from the GTK theme above when Qt's GTK platform theme is installed
+    # (package qt6-gtk-platformtheme). KDE apps such as Konsole keep their own KDE color scheme.
+    for p in /usr/lib/*/qt6/plugins/platformthemes/libqgtk3.so /usr/lib/qt6/plugins/platformthemes/libqgtk3.so; do
+        if [ -e "$p" ]; then export QT_QPA_PLATFORMTHEME=gtk3; break; fi
+    done
+fi
+
 # Debug log: set QTWM_LOG yourself to override, or QTWM_LOG= (empty) to disable.
 export QTWM_LOG="${QTWM_LOG-$HOME/qtwm.log}"
 [ -z "$QTWM_LOG" ] && unset QTWM_LOG

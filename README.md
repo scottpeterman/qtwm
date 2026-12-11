@@ -49,6 +49,8 @@ run under it on bare Xorg.
   `_NET_WM_STATE_ABOVE` (always on top) are supported, so panels such as tint2 work.
 - **Multiple monitors**: fullscreen, maximize and snapping use the monitor the window is on; new
   windows open on the monitor with the pointer.
+- **Dark mode for apps**, on by default in `qtwm-session`: GTK 3, GTK 4, libadwaita and Qt apps come up
+  dark without touching your desktop's own appearance settings (see "Dark mode" below).
 - **Screenshots**: Print saves the whole screen, Alt+Print the active window with its frame, and
   Shift+Print the whole screen after 5 seconds (time to open a menu). The desktop and window menus have
   the same entries. Shots go to `~/qtwm-logs/shots/`, or `$QTWM_SHOTS`, and each is logged.
@@ -115,6 +117,26 @@ Whether your login screen lists X11 sessions depends on the distribution. Recent
 apps launched from a text-console session can find your other desktop's Wayland socket in
 `$XDG_RUNTIME_DIR` and open their windows there instead. Use the wrapper (or copy its `export`
 lines) for any qtwm session.
+
+### Dark mode
+
+`scripts/qtwm-session` sets dark mode for apps through environment variables, so it applies only to the
+qtwm session:
+
+| Apps | Variable |
+|---|---|
+| GTK 3 and plain GTK 4 (Thunar, Mousepad) | `GTK_THEME=Adwaita:dark` |
+| libadwaita (Zenity 4, newer GNOME apps) | `ADW_DEBUG_COLOR_SCHEME=prefer-dark` |
+| Qt 6 | `QT_QPA_PLATFORMTHEME=gtk3`, which follows the GTK theme. Needs `qt6-gtk-platformtheme`; skipped if it isn't installed |
+
+KDE apps such as Konsole keep their own KDE color scheme, and terminals keep their own colors.
+Turn it off with `QTWM_DARK=0`, for example `export QTWM_DARK=0` in `~/.xinitrc` before the `exec` line.
+
+```bash
+sudo apt install qt6-gtk-platformtheme
+```
+
+![Thunar, Mousepad, a Zenity dialog, a Qt app and the desktop menu in dark mode](docs/screenshots/dark-mode.png)
 
 ## Using it
 

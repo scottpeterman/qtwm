@@ -2251,7 +2251,9 @@ int main(int argc, char **argv)
 
     QApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
-    // Menus in the frame palette.
+    // Menus in the frame palette. Fusion keeps them looking the same whatever Qt theme the session
+    // sets for apps (qtwm-session points Qt at the GTK theme in dark mode).
+    app.setStyle("Fusion");
     app.setStyleSheet("QMenu { background: #141b24; color: #22c4f0; border: 1px solid #22c4f0; padding: 3px; }"
                       "QMenu::item { padding: 4px 18px 4px 14px; }"
                       "QMenu::item:selected { background: #22c4f0; color: #141b24; }"

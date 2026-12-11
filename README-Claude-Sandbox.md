@@ -8,7 +8,14 @@ Notes for a headless Linux sandbox session (no display, no GPU, Ubuntu-based).
 apt-get install -y qt6-base-dev libxcb1-dev libxcb-cursor0 pkg-config cmake g++ xvfb xterm x11-utils xdotool imagemagick wmctrl tint2
 ```
 
-For the GTK test client: `apt-get install -y python3-gi gir1.2-gtk-3.0`.
+For the GTK test client: `apt-get install -y python3-gi gir1.2-gtk-3.0`. If apt can't find
+`gir1.2-gtk-3.0`, run `apt-get update` first.
+
+For the dark-mode theme: `apt-get install -y xsettingsd`. To check `qtwm-dark`, generate it with
+`/usr/bin/python3.12 -I scripts/qtwm-gtk-theme ~/.themes/qtwm-dark`, then run a GTK window under Xvfb
+with `GTK_THEME=qtwm-dark` and with `GTK_THEME=Adwaita:dark` and compare screenshots (`import -window
+root`). Both log "Could not load a pixbuf from .../check-symbolic.svg": the sandbox has no SVG pixbuf
+loader, so the check boxes draw without their SVG check marks there. That's the sandbox, not the theme.
 
 ## Python version mismatch
 

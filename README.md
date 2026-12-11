@@ -1,6 +1,6 @@
 # qtwm
 
-> Current state, what's been verified where, the open dark-mode issue and the backlog are in
+> Current state, what's been verified where and the backlog are in
 > [docs/STATUS.md](docs/STATUS.md).
 
 A proof of concept for building your own X11 window manager, with frames you design yourself.
@@ -128,27 +128,44 @@ such as GNOME Keyring (browsers fall back to their own password storage). `QTWM_
 
 ### Dark mode
 
-`scripts/qtwm-session` sets dark mode for apps through environment variables, so it applies only to the
-qtwm session:
+`scripts/qtwm-session` turns on dark mode for apps in the qtwm session only. Your desktop's own appearance
+settings aren't touched.
 
-| Apps | Variable |
+| Apps | How |
 |---|---|
-| GTK 3 and plain GTK 4 (Thunar, Mousepad) | `GTK_THEME=Adwaita:dark` |
+| GTK 3 and plain GTK 4 (Thunar, Mousepad, xfce4-terminal) | The `qtwm-dark` GTK theme, through both `GTK_THEME` and XSETTINGS (`xsettingsd`) |
 | libadwaita (Zenity 4, newer GNOME apps) | `ADW_DEBUG_COLOR_SCHEME=prefer-dark` |
 | Qt 6 | `QT_QPA_PLATFORMTHEME=gtk3`, which follows the GTK theme. Needs `qt6-gtk-platformtheme`; skipped if it isn't installed |
 
-KDE apps such as Konsole keep their own KDE color scheme, and terminals keep their own colors.
-Turn it off with `QTWM_DARK=0`, for example `export QTWM_DARK=0` in `~/.xinitrc` before the `exec` line.
-
 ```bash
-sudo apt install qt6-gtk-platformtheme
+sudo apt install xsettingsd libglib2.0-bin qt6-gtk-platformtheme
 ```
 
-![Thunar, Mousepad, a Zenity dialog, a Qt app and the desktop menu in dark mode](docs/screenshots/dark-mode.png)
+**qtwm-dark** is GTK's own Adwaita-dark recolored to the frame palette: greys become navy (the window
+background is the frame's `#141b24`) and Adwaita's blues become the frame cyan. Warning, error and success
+colors are unchanged. `scripts/qtwm-gtk-theme` builds it from the GTK libraries on the machine (with
+`gresource`, from `libglib2.0-bin`) into `~/.themes/qtwm-dark`, for GTK 3 and, when installed, GTK 4.
+`qtwm-session` runs it on the first start. Run it again after a GTK upgrade:
 
-**Known issue:** this works in the sandbox (screenshot above) but not yet on a real Ubuntu 26.04 `startx`
-session, where apps still come up light. Exporting `GTK_THEME=Adwaita:dark` in the terminal you launch
-apps from works around it. See [docs/STATUS.md](docs/STATUS.md) for what's known and the next checks.
+```bash
+scripts/qtwm-gtk-theme
+```
+
+**Why XSETTINGS as well as `GTK_THEME`.** Single-instance apps (xfce4-terminal, Thunar, GNOME Terminal) run
+every later window from the first instance's environment, and D-Bus-activated apps take the bus's
+environment, so an environment variable alone gets lost along some launch paths. XSETTINGS belongs to the
+X display, so every GTK app on the qtwm display reads it however it was started. `GTK_THEME` still takes
+priority when it's set, so the session sets both to the same theme. Without `xsettingsd` installed,
+`qtwm-session` logs a line to `~/qtwm.log` and apps may come up light.
+
+- `QTWM_GTK_THEME=NAME` uses another installed GTK theme instead, for example `Adwaita-dark` (GTK 3 needs
+  `gnome-themes-extra` for that one).
+- `QTWM_DARK=0` turns dark mode off, for example `export QTWM_DARK=0` in `~/.xinitrc` before the `exec`
+  line.
+- libadwaita apps ignore GTK themes and stay Adwaita's dark grey. KDE apps such as Konsole keep their own
+  KDE color scheme, and terminals keep their own colors.
+
+![Thunar, Mousepad, a Zenity dialog, a Qt app and the desktop menu in dark mode](docs/screenshots/dark-mode.png)
 
 ## Using it
 
@@ -285,7 +302,6 @@ less ~/qtwm-logs/apps-latest/report.md
 - **No compositing**: shaped edges are 1-bit, so circles and diagonals are stair-stepped. Running a
   compositor such as `picom` and painting antialiased edges with an alpha channel would fix that.
 - **Frame style isn't remembered** across a qtwm restart.
-- **Dark mode doesn't yet reach apps on a real Ubuntu 26.04 session** (see Dark mode above).
 - **X11 only.** Many major distributions now ship Wayland-only GNOME sessions, but the Xorg server is still
   packaged on most distributions and runs Xfce, MATE, i3 and openbox. A Wayland version would be a
   compositor (wlroots or Smithay), not a port.

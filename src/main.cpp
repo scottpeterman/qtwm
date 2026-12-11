@@ -2243,9 +2243,8 @@ int main(int argc, char **argv)
     gLaunchEnv = QProcessEnvironment::systemEnvironment();
     wmlog("launch environment: GTK_THEME=%s QT_QPA_PLATFORMTHEME=%s", qgetenv("GTK_THEME").constData(),
           qgetenv("QT_QPA_PLATFORMTHEME").constData());
-    // qtwm draws its own frames and menus, so it doesn't load a platform theme. The GTK one in particular
-    // initializes GTK inside qtwm and can change qtwm's environment (newer Qt versions were seen dropping
-    // GTK_THEME). Apps still get the session's QT_QPA_PLATFORMTHEME from gLaunchEnv.
+    // qtwm draws its own frames and menus, so it doesn't load a platform theme (the GTK one would initialize
+    // GTK inside qtwm for nothing). Apps still get the session's QT_QPA_PLATFORMTHEME from gLaunchEnv.
     qunsetenv("QT_QPA_PLATFORMTHEME");
     qputenv("QT_QPA_PLATFORM", "xcb");
     qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");  // keep Qt and X11 in the same pixel space

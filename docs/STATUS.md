@@ -1,6 +1,6 @@
 # qtwm status
 
-Last updated 2026-12-11. qtwm 0.2.0 plus everything merged through PR #10.
+Last updated 2026-12-11. qtwm 0.2.0 plus everything merged through PR #11.
 
 ## Where it stands
 
@@ -35,6 +35,9 @@ menu entries, and the session wrapper's private D-Bus bus.
 - The full `startx` chain reproduced with `xinit` and `scripts/qtwm-session` (see
   README-Claude-Sandbox.md): the dark-mode variables reach the startup xterm and every program qtwm
   launches.
+- Wallpaper (fill and fit) and xfce4-panel 4.18's default configuration under qtwm on a private bus: both
+  panels map as docks, the top one's strut is honored, and the panel finds qtwm through `WM_S0` without
+  waiting. `tests/smoke.sh` 32/32.
 - The `qtwm-dark` GTK theme renders in Xvfb on GTK 3.24.41, and `qtwm-session` starts `xsettingsd` with it
   once per display.
 
@@ -66,6 +69,8 @@ frame palette, navy backgrounds and cyan accents. `QTWM_GTK_THEME` picks another
   two at start-up with a fresh config).
 - Compositing (picom) for antialiased shaped edges and translucency.
 - Remember frame style (HUD or porthole) across a qtwm restart.
+- Firefox as a snap doesn't start on the session's private bus (`snap run` can't create its systemd scope);
+  workaround under test: create the scope with `systemd-run --user --scope` on the user bus.
 - Keyboard focus that follows the mouse, aspect-ratio hints, a top-edge resize on the HUD frame.
 
 ## History
@@ -82,6 +87,7 @@ frame palette, navy backgrounds and cyan accents. `QTWM_GTK_THEME` picks another
 | #8 | qtwm launches programs with its start-up environment and doesn't load the GTK theme plugin; smoke.sh screenshot checks wait for a finished file |
 | #9 | Docs: status, open dark-mode issue, sandbox lessons |
 | #10 | Dark mode through XSETTINGS (`xsettingsd`) as well as `GTK_THEME`; the `qtwm-dark` GTK theme generated from the installed GTK |
+| #11 | Wallpaper, `WM_S0` manager selection, `~/.config/qtwm/autostart` (xfce4-panel example) |
 
 Before the PRs: the initial 0.1.0 (HUD and porthole frames, EWMH basics, client-side-decorated apps,
 transient dialogs, fullscreen and maximize, decision log) and the session wrapper that pins toolkits to

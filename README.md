@@ -47,6 +47,8 @@ run under it on bare Xorg.
   Super+left-drag moves a window from anywhere in it, Super+right-drag resizes from the nearest corner.
 - **Focus order**: closing or minimizing a window focuses the one used before it; a modal dialog keeps
   focus from its parent. `_NET_WM_STATE_FOCUSED` is set for GTK.
+- **Wallpaper**: an image per monitor (fill, fit, center, tile, stretch) over a solid color, from
+  `~/.config/qtwm/qtwm.conf` or `QTWM_WALLPAPER`.
 - **Panels**: `_NET_WM_STRUT(_PARTIAL)` reserve screen edges, `_NET_WORKAREA` is published, and maximize
   and placement stay out of the reserved area. `_NET_CLIENT_LIST_STACKING`, one desktop, and
   `_NET_WM_STATE_ABOVE` (always on top) are supported, so panels such as tint2 work.
@@ -169,8 +171,8 @@ priority when it's set, so the session sets both to the same theme. Without `xse
 
 ## Using it
 
-There is no launcher. Start apps from a terminal with `&`, or run a panel such as tint2 from your
-`.xinitrc` for a taskbar.
+qtwm has no launcher of its own. Start apps from a terminal with `&`, or run a panel (see "Panels and
+start-up programs" below).
 
 | Action | How |
 |---|---|
@@ -181,7 +183,7 @@ There is no launcher. Start apps from a terminal with `&`, or run a panel such a
 | Focus | Click anywhere in the window |
 | Switch windows | Alt+Tab, Alt+Shift+Tab; Escape while holding Alt cancels |
 | Window menu | Right-click the frame, or Alt+Space |
-| Desktop menu | Right-click the desktop |
+| Desktop menu | Right-click the desktop: terminal, open windows, screenshots, Reload wallpaper, Exit |
 | Maximize / restore | Super+Up |
 | Snap to left / right half | Super+Left, Super+Right |
 | Step down | Super+Down: leaves fullscreen, then unmaximizes or unsnaps, then minimizes |
@@ -195,6 +197,45 @@ logged. Caps Lock and Num Lock don't affect them.
 
 To test browsers alongside the ones on your normal desktop, use `tests/browsers.sh`. It gives each
 browser its own profile so it can't hand off to an instance that's already running elsewhere.
+
+### Wallpaper
+
+qtwm paints the desktop background itself: an image on each monitor over a solid color, redrawn when
+monitors are added, removed or resized. Set it in `~/.config/qtwm/qtwm.conf`:
+
+```ini
+[wallpaper]
+path=~/Pictures/grid.png
+mode=fill
+color=#0b1016
+```
+
+| Key | Environment override | Values |
+|---|---|---|
+| `path` | `QTWM_WALLPAPER` | Any image Qt reads (PNG, JPEG, ...). Empty: solid color only |
+| `mode` | `QTWM_WALLPAPER_MODE` | `fill` (default, crops to cover), `fit` (whole image, bars), `center`, `tile`, `stretch` |
+| `color` | `QTWM_BACKGROUND` | Background color, default `#0b1016`; shows around `fit` and `center` |
+
+After editing the file, choose Reload wallpaper in the desktop menu. The background is published as
+`_XROOTPMAP_ID`, so pseudo-transparent panels and terminals use it. Something else that sets the root
+background later (`feh --bg-fill`, `xsetroot`) wins until the next reload or monitor change.
+
+### Panels and start-up programs
+
+`qtwm-session` runs `~/.config/qtwm/autostart` in the background, if it's executable, with the session's
+environment (dark mode, the session's own D-Bus bus). Start from the example, which runs the Xfce panel:
+
+```bash
+mkdir -p ~/.config/qtwm && cp scripts/autostart.example ~/.config/qtwm/autostart && chmod +x ~/.config/qtwm/autostart
+sudo apt install xfce4-panel
+```
+
+**xfce4-panel** works as is: qtwm treats it as a dock, honors its reserved edges, and its task list,
+launchers and clock work. On its first start it asks whether to use the default configuration (a top bar
+with the applications menu and task list, plus a bottom launcher dock) or one empty panel. For only the
+launcher dock, take the default and remove the top bar in Panel > Panel Preferences. Panel settings are
+stored by xfconf in `~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml`, which is shared with an
+Xfce desktop login if you have one. Workspace switchers show a single workspace; qtwm has one.
 
 ## Debugging
 
@@ -293,7 +334,8 @@ less ~/qtwm-logs/apps-latest/report.md
 
 ## Limitations
 
-- **No built-in taskbar or launcher.** Use a panel (tint2, polybar) and a launcher (rofi, dmenu).
+- **No built-in taskbar or launcher.** Use a panel (xfce4-panel, tint2, polybar) and a launcher (rofi,
+  dmenu); see "Panels and start-up programs".
 - **One virtual desktop.**
 - **Top edge doesn't resize** on the HUD frame: it's the title bar. Use Super+right-drag near the top.
 - **Aspect-ratio hints are ignored**, and keyboard focus follows clicks only (no focus-follows-mouse).

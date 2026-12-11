@@ -49,6 +49,9 @@ run under it on bare Xorg.
   `_NET_WM_STATE_ABOVE` (always on top) are supported, so panels such as tint2 work.
 - **Multiple monitors**: fullscreen, maximize and snapping use the monitor the window is on; new
   windows open on the monitor with the pointer.
+- **Screenshots**: Print saves the whole screen, Alt+Print the active window with its frame, and
+  Shift+Print the whole screen after 5 seconds (time to open a menu). The desktop and window menus have
+  the same entries. Shots go to `~/qtwm-logs/shots/`, or `$QTWM_SHOTS`, and each is logged.
 - **Decision log**: set `QTWM_LOG=/path` and every decision is written there (see Debugging).
 
 ![GTK header-bar app with a transient dialog](docs/screenshots/csd-and-dialog.png)
@@ -133,6 +136,7 @@ There is no launcher. Start apps from a terminal with `&`, or run a panel such a
 | Step down | Super+Down: leaves fullscreen, then unmaximizes or unsnaps, then minimizes |
 | Fullscreen | Super+F |
 | Terminal | Super+Return (`$QTWM_TERMINAL`, else `x-terminal-emulator`, else `xterm`) |
+| Screenshot | Print (whole screen), Alt+Print (active window), Shift+Print (whole screen in 5 s), or the desktop and window menus |
 | Exit qtwm | Super+Shift+Q, or Exit in the desktop menu |
 
 Key bindings are grabbed on the root window, so a binding another program already holds is skipped and

@@ -8,6 +8,7 @@ QTWM=${1:-./build/qtwm}
 DNUM=${2:-57}
 export DISPLAY=:$DNUM
 LOG=$(mktemp /tmp/qtwm-smoke.XXXXXX.log)
+SHOTS=$(mktemp -d /tmp/qtwm-smoke-shots.XXXXXX)
 PASS=0
 FAIL=0
 PIDS=()
@@ -28,7 +29,7 @@ waitfor() { local i; for ((i = 0; i < $2 * 5; i++)); do eval "$1" && return 0; s
 
 Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
 waitfor "xdpyinfo >/dev/null 2>&1" 10 || { echo "Xvfb did not start on $DISPLAY"; exit 2; }
-QTWM_LOG=$LOG QTWM_TERMINAL="xterm -T launched -e sleep 600" "$QTWM" >/dev/null 2>&1 & WMPID=$!; PIDS+=($WMPID)
+QTWM_LOG=$LOG QTWM_SHOTS=$SHOTS QTWM_TERMINAL="xterm -T launched -e sleep 600" "$QTWM" >/dev/null 2>&1 & WMPID=$!; PIDS+=($WMPID)
 waitfor "wmctrl -m >/dev/null 2>&1" 15
 
 # Helpers: window id by title, a property's value, active window, whether a window is viewable.
@@ -107,6 +108,15 @@ else
     echo "SKIP  panel strut (tint2 not installed)"
 fi
 
+# Screenshots: Print is the whole screen, Alt+Print the active window with its frame.
+pngsize() { od -An -tu1 -j16 -N8 "$1" | awk '{printf "%dx%d", $1*16777216+$2*65536+$3*256+$4, $5*16777216+$6*65536+$7*256+$8}'; }
+xdotool key Print
+check "Print saves a screenshot of the whole screen" "waitfor '[ \$(ls $SHOTS/*.png 2>/dev/null | wc -l) -ge 1 ]' 5 && [ \"\$(pngsize \$(ls $SHOTS/*.png | head -1))\" = 1280x800 ]"
+wmctrl -i -a "$ONE"; sleep 0.4
+FW=$(xwininfo -id "$(xwininfo -id "$ONE" -tree | awk '/Parent window id:/ {print $4}')" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w "x" h}')
+xdotool key alt+Print
+check "Alt+Print saves the active window with its frame ($FW)" "waitfor 'ls $SHOTS/*-xterm.png >/dev/null 2>&1' 5 && [ \"\$(pngsize \$(ls $SHOTS/*-xterm.png | head -1))\" = $FW ]"
+
 # Close.
 wmctrl -i -a "$ONE"; sleep 0.4
 xdotool key alt+F4; sleep 0.8
@@ -117,5 +127,6 @@ kill "$WMPID"; sleep 0.8
 check "clients survive a qtwm exit" "xdotool search --name '^two\$' >/dev/null"
 
 echo
+rm -rf -- "$SHOTS"
 echo "$PASS passed, $FAIL failed. Log: $LOG"
 [ "$FAIL" -eq 0 ]

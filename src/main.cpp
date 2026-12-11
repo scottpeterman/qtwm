@@ -44,6 +44,10 @@
 #include <ctime>
 #include <QDateTime>
 #include <QFileInfo>
+#include <QDir>
+#include <QImage>
+#include <QTimer>
+#include <QRegularExpression>
 
 // ---- debug log --------------------------------------------------------------
 // Set QTWM_LOG=/path/to/file to get a line-buffered log of everything the WM decides.
@@ -92,7 +96,7 @@ constexpr uint32_t WITHDRAWN_STATE = 0, NORMAL_STATE = 1, ICONIC_STATE = 3;
 // Keysyms used by the key bindings (values from X11/keysymdef.h).
 namespace Key {
 constexpr uint32_t Space = 0x0020, f = 0x0066, q = 0x0071, Tab = 0xff09, Return = 0xff0d, Escape = 0xff1b,
-                   Left = 0xff51, Up = 0xff52, Right = 0xff53, Down = 0xff54, F4 = 0xffc1,
+                   Left = 0xff51, Up = 0xff52, Right = 0xff53, Down = 0xff54, F4 = 0xffc1, Print = 0xff61,
                    MetaL = 0xffe7, MetaR = 0xffe8, AltL = 0xffe9, AltR = 0xffea, SuperL = 0xffeb, SuperR = 0xffec;
 }
 constexpr uint16_t MOD_SHIFT = XCB_MOD_MASK_SHIFT, MOD_CTRL = XCB_MOD_MASK_CONTROL, MOD_ALT = XCB_MOD_MASK_1,
@@ -1606,6 +1610,11 @@ public:
         addMenuItem(m, f->above ? "Always on top: on" : "Always on top: off", w,
                     [this](Frame *c) { setAbove(c, !c->above); });
         m->addSeparator();
+        addMenuItem(m, "Screenshot of this window", w, [this](Frame *c) {
+            const xcb_window_t cw = c->client;  // shoot once the menu has closed and the screen repainted
+            QTimer::singleShot(MENU_CLOSE_MS, [this, cw] { if (Frame *x = frames.value(cw)) screenshot(x); });
+        });
+        m->addSeparator();
         addMenuItem(m, "Close", w, [this](Frame *c) { close(c); });
         addMenuItem(m, "Kill", w, [this](Frame *c) { kill(c); });
         wmlog("window menu 0x%x at %d,%d", w, at.x(), at.y());
@@ -1629,9 +1638,81 @@ public:
             addMenuItem(m, menuText(f->iconic ? "[" + t + "]" : t), w, [this](Frame *c) { focus(c); });
         }
         m->addSeparator();
+        QObject::connect(m->addAction("Screenshot"), &QAction::triggered,
+                         [this] { QTimer::singleShot(MENU_CLOSE_MS, [this] { screenshot(nullptr); }); });
+        QObject::connect(m->addAction(QString("Screenshot in %1 s").arg(SHOT_DELAY_MS / 1000)), &QAction::triggered,
+                         [this] { QTimer::singleShot(SHOT_DELAY_MS, [this] { screenshot(nullptr); }); });
+        m->addSeparator();
         QObject::connect(m->addAction("Exit qtwm"), &QAction::triggered, [] { QCoreApplication::quit(); });
         wmlog("root menu at %d,%d", at.x(), at.y());
         m->popup(at);
+    }
+
+    // ---- screenshots ----
+    static constexpr int SHOT_DELAY_MS = 5000;  // Shift+Print: time to open a menu before the shot
+    static constexpr int MENU_CLOSE_MS = 300;   // shots taken from a menu wait for it to close
+
+    static QString shotDir()
+    {
+        QString d = qEnvironmentVariable("QTWM_SHOTS");
+        return d.isEmpty() ? QDir::homePath() + "/qtwm-logs/shots" : d;
+    }
+
+    // Read part of the root window straight from the X server, so a shot shows exactly what's on
+    // screen across every monitor, frames and all. Expects the usual 24/32-bit TrueColor root.
+    static QImage grabRoot(QRect r)
+    {
+        auto *g = xcb_get_geometry_reply(C, xcb_get_geometry(C, ROOT), nullptr);
+        if (!g)
+            return {};
+        r = r.intersected(QRect(0, 0, g->width, g->height));
+        free(g);
+        if (r.isEmpty())
+            return {};
+        xcb_generic_error_t *err = nullptr;
+        auto *img = xcb_get_image_reply(C, xcb_get_image(C, XCB_IMAGE_FORMAT_Z_PIXMAP, ROOT, int16_t(r.x()), int16_t(r.y()),
+                                                         uint16_t(r.width()), uint16_t(r.height()), ~0u), &err);
+        if (!img) {
+            wmlog("screenshot: GetImage failed (error %d)", err ? err->error_code : -1);
+            free(err);
+            return {};
+        }
+        const int len = xcb_get_image_data_length(img);
+        const int stride = len / r.height();
+        QImage out;
+        if ((img->depth == 24 || img->depth == 32) && stride >= r.width() * 4 &&
+            xcb_get_setup(C)->image_byte_order == XCB_IMAGE_ORDER_LSB_FIRST) {
+            out = QImage(xcb_get_image_data(img), r.width(), r.height(), stride, QImage::Format_RGB32).copy();
+        } else {
+            wmlog("screenshot: unsupported root format (depth %d, %d bytes per row)", img->depth, stride);
+        }
+        free(img);
+        return out;
+    }
+
+    // f = nullptr: the whole screen; otherwise that window, frame included.
+    void screenshot(Frame *f)
+    {
+        QRect r = f ? f->geometry() : QRect(0, 0, 1 << 15, 1 << 15);
+        QImage img = grabRoot(r);
+        if (img.isNull()) {
+            wmlog("screenshot: nothing captured");
+            return;
+        }
+        QString name = "qtwm-" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz");
+        if (f) {
+            QString cls = QString::fromUtf8(wmClass(f->client)).section('/', 0, 0);
+            cls.replace(QRegularExpression("[^A-Za-z0-9._-]+"), "_");
+            name += "-" + (cls.isEmpty() || cls == "-" ? QString("window") : cls);
+        }
+        const QString dir = shotDir();
+        QDir().mkpath(dir);
+        const QString path = dir + "/" + name + ".png";
+        if (img.save(path, "PNG"))
+            wmlog("screenshot: %s %dx%d -> %s", f ? "window" : "screen", img.width(), img.height(),
+                  path.toUtf8().constData());
+        else
+            wmlog("screenshot: could not write %s", path.toUtf8().constData());
     }
 
     void launchTerminal()
@@ -1653,7 +1734,8 @@ public:
     }
 
     // ---- keyboard ----
-    enum class Act { CycleNext, CyclePrev, Close, Terminal, Maximize, Down, SnapLeft, SnapRight, Fullscreen, Menu, Exit };
+    enum class Act { CycleNext, CyclePrev, Close, Terminal, Maximize, Down, SnapLeft, SnapRight, Fullscreen, Menu, Exit,
+                     ShotScreen, ShotWindow, ShotDelayed };
     struct Binding { uint32_t sym; uint16_t mods; Act act; const char *name; };
     const std::vector<Binding> bindings = {
         {Key::Tab, MOD_ALT, Act::CycleNext, "Alt+Tab"},
@@ -1667,6 +1749,9 @@ public:
         {Key::Right, MOD_SUPER, Act::SnapRight, "Super+Right"},
         {Key::f, MOD_SUPER, Act::Fullscreen, "Super+F"},
         {Key::q, MOD_SUPER | MOD_SHIFT, Act::Exit, "Super+Shift+Q"},
+        {Key::Print, 0, Act::ShotScreen, "Print"},
+        {Key::Print, MOD_ALT, Act::ShotWindow, "Alt+Print"},
+        {Key::Print, MOD_SHIFT, Act::ShotDelayed, "Shift+Print"},
     };
     std::vector<uint32_t> keymap;  // keysyms, keyPer per keycode starting at keyMin
     int keyMin = 0, keyPer = 0;
@@ -1771,6 +1856,12 @@ public:
         case Act::CyclePrev: cycleStep(-1); break;
         case Act::Terminal: launchTerminal(); break;
         case Act::Exit: QCoreApplication::quit(); break;
+        case Act::ShotScreen: screenshot(nullptr); break;
+        case Act::ShotWindow: screenshot(f); break;
+        case Act::ShotDelayed:
+            wmlog("screenshot: whole screen in %d s", SHOT_DELAY_MS / 1000);
+            QTimer::singleShot(SHOT_DELAY_MS, [this] { screenshot(nullptr); });
+            break;
         case Act::Close: if (f) close(f); break;
         case Act::Menu: if (f) showWindowMenu(f, f->pos() + QPoint(TL_CH + 4, TITLE)); break;
         case Act::Fullscreen: if (f) setFullscreen(f, !f->fullscreen); break;

@@ -29,6 +29,19 @@ fi
 export QTWM_LOG="${QTWM_LOG-$HOME/qtwm.log}"
 [ -z "$QTWM_LOG" ] && unset QTWM_LOG
 
+# Give the session its own D-Bus session bus, on by default; QTWM_OWN_BUS=0 turns it off.
+# A startx session otherwise shares the user bus with your desktop login (/run/user/UID/bus), and
+# single-instance apps (Thunar, xfce4-terminal, GNOME Terminal) hand their windows to copies already
+# running there, or get started by that bus without this session's settings: no dark mode, and
+# sometimes the window opens on the other desktop. This comes after every export above, because the
+# bus daemon and every app it starts take their environment from here.
+# Trade-off: apps here can't reach services on the desktop's bus, such as GNOME Keyring (browsers
+# fall back to their own password storage) or the desktop's notifications.
+if [ "${QTWM_OWN_BUS:-1}" != 0 ] && [ -z "${QTWM_SESSION_BUS:-}" ] && command -v dbus-run-session >/dev/null; then
+    export QTWM_SESSION_BUS=1
+    exec dbus-run-session -- "$0" "$@"
+fi
+
 # qtwm has no launcher yet, so start a terminal alongside it.
 xterm -bg "#10161e" -fg "#9ad" &
 

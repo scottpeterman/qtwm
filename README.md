@@ -32,6 +32,23 @@ run under it on bare Xorg.
   qtwm adopts them where they were.
 - **Fits windows to the screen**: a window that asks for more than the screen can hold is shrunk so
   its whole frame stays visible.
+- **Keyboard**: Alt+Tab window cycling, close, maximize, half-screen snapping, fullscreen, a window
+  menu, a terminal key and an exit key (see Using it).
+- **Minimize**: from the window menu, Super+Down, or an app's own minimize button (`WM_CHANGE_STATE`,
+  `_NET_WM_STATE_HIDDEN`). Minimized windows come back from Alt+Tab, the desktop menu or a panel.
+- **Menus**: right-click a frame (or Alt+Space, or a GTK header bar's right-click) for the window menu;
+  right-click the desktop for a terminal, a list of all windows, and Exit.
+- **Size hints**: `WM_NORMAL_HINTS` minimum and maximum sizes and resize steps are honored, so xterm
+  resizes in whole character cells and fixed-size dialogs can't be resized.
+- **Edge resizing**: left, right and bottom edges and both bottom corners resize, with matching cursors.
+  Super+left-drag moves a window from anywhere in it, Super+right-drag resizes from the nearest corner.
+- **Focus order**: closing or minimizing a window focuses the one used before it; a modal dialog keeps
+  focus from its parent. `_NET_WM_STATE_FOCUSED` is set for GTK.
+- **Panels**: `_NET_WM_STRUT(_PARTIAL)` reserve screen edges, `_NET_WORKAREA` is published, and maximize
+  and placement stay out of the reserved area. `_NET_CLIENT_LIST_STACKING`, one desktop, and
+  `_NET_WM_STATE_ABOVE` (always on top) are supported, so panels such as tint2 work.
+- **Multiple monitors**: fullscreen, maximize and snapping use the monitor the window is on; new
+  windows open on the monitor with the pointer.
 - **Decision log**: set `QTWM_LOG=/path` and every decision is written there (see Debugging).
 
 ![GTK header-bar app with a transient dialog](docs/screenshots/csd-and-dialog.png)
@@ -98,15 +115,28 @@ lines) for any qtwm session.
 
 ## Using it
 
-There is no launcher, taskbar or keybinding yet. Start apps from the xterm with `&`.
+There is no launcher. Start apps from a terminal with `&`, or run a panel such as tint2 from your
+`.xinitrc` for a taskbar.
 
 | Action | How |
 |---|---|
-| Move | Drag the title bar (HUD) or the rim (porthole) |
-| Resize | Drag the bottom-right corner (HUD) or the right side of the rim (porthole) |
-| Close | The X in the top-right block (HUD) or at the bottom of the rim (porthole) |
+| Move | Drag the title bar (HUD) or the rim (porthole), or Super+left-drag anywhere |
+| Resize | Drag the left, right or bottom edge or a bottom corner (HUD), the right side of the rim (porthole), or Super+right-drag |
+| Close | The X in the top-right block (HUD) or at the bottom of the rim (porthole), or Alt+F4 |
 | HUD / porthole | Double-click the frame |
 | Focus | Click anywhere in the window |
+| Switch windows | Alt+Tab, Alt+Shift+Tab; Escape while holding Alt cancels |
+| Window menu | Right-click the frame, or Alt+Space |
+| Desktop menu | Right-click the desktop |
+| Maximize / restore | Super+Up |
+| Snap to left / right half | Super+Left, Super+Right |
+| Step down | Super+Down: leaves fullscreen, then unmaximizes or unsnaps, then minimizes |
+| Fullscreen | Super+F |
+| Terminal | Super+Return (`$QTWM_TERMINAL`, else `x-terminal-emulator`, else `xterm`) |
+| Exit qtwm | Super+Shift+Q, or Exit in the desktop menu |
+
+Key bindings are grabbed on the root window, so a binding another program already holds is skipped and
+logged. Caps Lock and Num Lock don't affect them.
 
 To test browsers alongside the ones on your normal desktop, use `tests/browsers.sh`. It gives each
 browser its own profile so it can't hand off to an instance that's already running elsewhere.
@@ -147,17 +177,22 @@ python3 tests/gtkapp.py dialog close-dialog fullscreen unfullscreen maximize unm
 - A `QAbstractNativeEventFilter` sees every X event before Qt does. Map, configure, client-message
   and property events for managed clients are handled there and never reach Qt.
 - Frames are top-level `QWidget`s marked override-redirect, so qtwm never ends up managing its own
-  frames. Each client window is reparented into its frame's X window.
+  frames. Each client window is reparented into its frame's X window, and the frame also gets
+  `SubstructureRedirect`, so a client's own resize and map requests still come to qtwm.
+- Key bindings are passive grabs on the root window, looked up from keysyms with the core keyboard
+  mapping, so there's no dependency beyond libxcb. Layout changes (`MappingNotify`) regrab them.
 - `Frame::clientRect()` and `Frame::frameSizeFor()` are the only places that know the geometry of a
   frame style. Adding a style means changing those two, the mask in `applyMask()`, and a paint function.
 - Qt's high-DPI scaling is turned off so Qt widget coordinates and X pixel coordinates stay the same.
 
 ## Limitations
 
-- **No keyboard handling**: no launcher binding, Alt+Tab, or close and maximize keys.
-- **No minimize, taskbar or window list.** A buried window is reached by clicking a visible edge.
-- **One screen**: fullscreen, maximize and fit-to-screen use the primary screen only.
-- **Size hints are ignored** (`WM_NORMAL_HINTS` minimum sizes and resize steps).
+- **No built-in taskbar or launcher.** Use a panel (tint2, polybar) and a launcher (rofi, dmenu).
+- **One virtual desktop.**
+- **Top edge doesn't resize** on the HUD frame: it's the title bar. Use Super+right-drag near the top.
+- **Aspect-ratio hints are ignored**, and keyboard focus follows clicks only (no focus-follows-mouse).
+- **`_NET_WORKAREA` describes the primary monitor**, since EWMH has one work area per desktop.
+- **Frozen apps aren't detected**: Close asks politely; use Kill in the window menu for a hung app.
 - **No compositing**: shaped edges are 1-bit, so circles and diagonals are stair-stepped. Running a
   compositor such as `picom` and painting antialiased edges with an alpha channel would fix that.
 - **Frame style isn't remembered** across a qtwm restart.

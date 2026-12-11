@@ -34,6 +34,11 @@ def step(name):
         win.maximize()
     elif name == "unmaximize":
         win.unmaximize()
+    elif name == "iconify":
+        win.iconify()
+    elif name == "deiconify":
+        win.deiconify()
+        win.present()
     elif name == "notification":
         n = Gtk.Window(type_hint=Gdk.WindowTypeHint.NOTIFICATION)
         n.add(Gtk.Label(label="  notification  "))

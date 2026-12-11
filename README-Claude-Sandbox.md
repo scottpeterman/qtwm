@@ -5,7 +5,7 @@ Notes for a headless Linux sandbox session (no display, no GPU, Ubuntu-based).
 ## Packages
 
 ```bash
-apt-get install -y qt6-base-dev libxcb1-dev libxcb-cursor0 pkg-config cmake g++ xvfb xterm x11-utils xdotool imagemagick wmctrl
+apt-get install -y qt6-base-dev libxcb1-dev libxcb-cursor0 pkg-config cmake g++ xvfb xterm x11-utils xdotool imagemagick wmctrl tint2
 ```
 
 For the GTK test client: `apt-get install -y python3-gi gir1.2-gtk-3.0`.
@@ -21,6 +21,22 @@ interpreter instead:
 ls /usr/lib/python3/dist-packages/gi/_gi.cpython-*.so
 /usr/bin/python3.12 tests/gtkapp.py dialog quit
 ```
+
+## Smoke test
+
+`tests/smoke.sh` starts its own Xvfb, runs qtwm and checks window handling with xdotool, xprop and
+wmctrl: client lists, WM_STATE, minimize and restore, focus fallback, the key bindings, Alt+Tab,
+size hints on resize requests, panel struts (when tint2 is installed), Alt+F4 and the save set.
+
+```bash
+cmake -S . -B build && cmake --build build && tests/smoke.sh ./build/qtwm 57
+```
+
+It prints PASS or FAIL per check and exits non-zero on any failure. The second argument is the
+display number; pick a free one.
+
+Give test xterms `-e sleep 600`: an interactive shell rewrites the title from its prompt, and the
+title is how the checks find windows.
 
 ## Headless runs
 
@@ -44,6 +60,11 @@ xterm -geometry 60x12+40+40 & sleep 1
 - Screenshot: `import -window root /tmp/shot.png`, then crop and enlarge for detail
   (`convert shot.png -crop WxH+X+Y -filter point -resize 200% zoom.png`).
 
+## Driving the keyboard
+
+Xvfb's default keymap has Super_L on Mod4, so `xdotool key super+Up` reaches qtwm's grabs. For Alt+Tab,
+hold Alt across the Tab so the cycle commits on the release: `xdotool keydown alt key Tab keyup alt`.
+
 ## Driving the mouse
 
 `xdotool` works against Xvfb. Points that are useful for a frame at `X,Y` with size `W,H`:
@@ -52,6 +73,10 @@ xterm -geometry 60x12+40+40 & sleep 1
 - HUD close X: `X+W-12, Y+13`
 - HUD resize grip, inside the shaped area on the bottom border: `X+W-16, Y+H-4`
 - Porthole resize: anywhere in the rim right of the client
+
+- HUD left or right edge resize: `X+3` or `X+W-3`, below the title bar
+- Window menu: right-click the title bar. Desktop menu: right-click an empty spot.
+- Super+drag: `xdotool mousemove PX PY keydown super mousedown 1 mousemove QX QY mouseup 1 keyup super`
 
 The corner cuts are outside the window shape, so clicks there go to the window underneath.
 

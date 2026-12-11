@@ -388,8 +388,9 @@ static const char *rectStr(const QRect &r)
 }
 
 // Environment for programs qtwm starts: undo the high-DPI override qtwm sets for itself.
-static QByteArray gOrigHighDpi;
-static bool gHadHighDpi = false;
+// The environment qtwm was started with, captured before Qt (or a Qt plugin) can change qtwm's own:
+// programs qtwm launches get exactly what the session gave qtwm.
+static QProcessEnvironment gLaunchEnv;
 
 static void launch(QStringList argv)
 {
@@ -398,12 +399,7 @@ static void launch(QStringList argv)
     QProcess p;
     p.setProgram(argv.takeFirst());
     p.setArguments(argv);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    if (gHadHighDpi)
-        env.insert("QT_ENABLE_HIGHDPI_SCALING", QString::fromLocal8Bit(gOrigHighDpi));
-    else
-        env.remove("QT_ENABLE_HIGHDPI_SCALING");
-    p.setProcessEnvironment(env);
+    p.setProcessEnvironment(gLaunchEnv);
     qint64 pid = 0;
     bool ok = p.startDetached(&pid);
     wmlog("launch %s %s pid=%lld", p.program().toUtf8().constData(), ok ? "ok" : "FAILED", (long long)pid);
@@ -2244,8 +2240,13 @@ int main(int argc, char **argv)
         if (gLog)
             qInstallMessageHandler(qtMessageToLog);
     }
-    gHadHighDpi = qEnvironmentVariableIsSet("QT_ENABLE_HIGHDPI_SCALING");
-    gOrigHighDpi = qgetenv("QT_ENABLE_HIGHDPI_SCALING");
+    gLaunchEnv = QProcessEnvironment::systemEnvironment();
+    wmlog("launch environment: GTK_THEME=%s QT_QPA_PLATFORMTHEME=%s", qgetenv("GTK_THEME").constData(),
+          qgetenv("QT_QPA_PLATFORMTHEME").constData());
+    // qtwm draws its own frames and menus, so it doesn't load a platform theme. The GTK one in particular
+    // initializes GTK inside qtwm and can change qtwm's environment (newer Qt versions were seen dropping
+    // GTK_THEME). Apps still get the session's QT_QPA_PLATFORMTHEME from gLaunchEnv.
+    qunsetenv("QT_QPA_PLATFORMTHEME");
     qputenv("QT_QPA_PLATFORM", "xcb");
     qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");  // keep Qt and X11 in the same pixel space
 

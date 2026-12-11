@@ -198,8 +198,28 @@ tests/apps.sh ./build/qtwm 58 konsole mousepad
 ```
 
 It runs inside its own D-Bus session with throwaway app settings, so apps can't hand off to copies
-running on your desktop, and your own configs are never read or written. Screenshots of each app and
-the apps' own output are saved to the folder it prints at the end.
+running on your desktop, and your own configs are never read or written.
+
+Every app also gets the same general checks: its window is listed, Normal, on screen and placed in its
+frame where `_NET_FRAME_EXTENTS` says, the app doesn't die on a crash signal, and qtwm is still running
+afterwards. If qtwm crashed, the test logs it and restarts qtwm so the remaining apps still run. New Qt
+warnings or X errors in qtwm's log, and crash or X error lines in an app's output, show as WARN.
+
+Each run writes a results folder, `~/qtwm-logs/apps-DATE-TIME`, and points `~/qtwm-logs/apps-latest`
+at it. Set `QTWM_APPS_OUT` to use another folder.
+
+- `report.md`: passes, failures and warnings per app with package versions, then one record per
+  problem: the check and its condition, whether qtwm and the app were still running, each window's
+  properties (class, state, type, transient-for, size hints, Motif hints, frame extents) and geometry,
+  the active window and client list, qtwm's log since that app's test started, the app's own output
+  and a screenshot (`problem-N.png`).
+- `run.log`: the PASS, FAIL and WARN lines as printed.
+- `qtwm.log` and `qtwm.stderr`: qtwm's own log and output.
+- `NAME.out` and `NAME.png`: each app's output and the screenshots taken along the way.
+
+```bash
+less ~/qtwm-logs/apps-latest/report.md
+```
 
 ## How it works
 

@@ -115,8 +115,13 @@ Whether your login screen lists X11 sessions depends on the distribution. Recent
 
 `scripts/qtwm-session` pins GTK, Qt, Firefox and Electron to X11 before starting qtwm. Without it,
 apps launched from a text-console session can find your other desktop's Wayland socket in
-`$XDG_RUNTIME_DIR` and open their windows there instead. Use the wrapper (or copy its `export`
-lines) for any qtwm session.
+`$XDG_RUNTIME_DIR` and open their windows there instead. Use the wrapper for any qtwm session.
+
+It also gives the session its own D-Bus session bus. A `startx` session otherwise shares the user bus
+with your desktop login, so single-instance apps (Thunar, xfce4-terminal, GNOME Terminal) hand their
+windows to copies already running on the desktop, without this session's settings, and sometimes on the
+other display. The trade-off is that apps in the qtwm session can't reach services on the desktop's bus,
+such as GNOME Keyring (browsers fall back to their own password storage). `QTWM_OWN_BUS=0` turns this off.
 
 ### Dark mode
 

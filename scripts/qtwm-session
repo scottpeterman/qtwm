@@ -14,8 +14,20 @@ export ELECTRON_OZONE_PLATFORM_HINT=x11
 # Dark mode for apps, on by default; QTWM_DARK=0 turns it off. Everything here is scoped to this
 # session through environment variables: your desktop's own appearance settings aren't touched.
 if [ "${QTWM_DARK:-1}" != 0 ]; then
-    # GTK 3 and plain GTK 4 apps (Thunar, Mousepad, Firefox's dialogs).
-    export GTK_THEME=Adwaita:dark
+    # GTK 3 and plain GTK 4 apps (Thunar, Mousepad, Firefox's dialogs). qtwm-dark is Adwaita-dark recolored
+    # to the frame palette by scripts/qtwm-gtk-theme; it's generated on first start and kept in ~/.themes.
+    # QTWM_GTK_THEME picks another installed theme by name.
+    qtwm_theme_dir="$HOME/.themes/qtwm-dark"
+    if [ -z "${QTWM_GTK_THEME:-}" ] && [ ! -e "$qtwm_theme_dir/gtk-3.0/gtk.css" ] && command -v gresource >/dev/null; then
+        "$(dirname "$0")/qtwm-gtk-theme" "$qtwm_theme_dir" >/dev/null 2>&1
+    fi
+    if [ -z "${QTWM_GTK_THEME:-}" ]; then
+        if [ -e "$qtwm_theme_dir/gtk-3.0/gtk.css" ]; then QTWM_GTK_THEME=qtwm-dark; else QTWM_GTK_THEME=Adwaita-dark; fi
+    fi
+    export QTWM_GTK_THEME
+    # GTK_THEME wins over XSETTINGS, so both carry the same theme. GTK spells Adwaita's dark variant
+    # Adwaita:dark here; the Adwaita-dark name below needs gnome-themes-extra for GTK 3.
+    if [ "$QTWM_GTK_THEME" = Adwaita-dark ]; then export GTK_THEME=Adwaita:dark; else export GTK_THEME="$QTWM_GTK_THEME"; fi
     # libadwaita apps (Zenity 4, newer GNOME apps) ignore GTK_THEME and follow this instead.
     export ADW_DEBUG_COLOR_SCHEME=prefer-dark
     # Qt apps take their colors from the GTK theme above when Qt's GTK platform theme is installed
@@ -40,6 +52,25 @@ export QTWM_LOG="${QTWM_LOG-$HOME/qtwm.log}"
 if [ "${QTWM_OWN_BUS:-1}" != 0 ] && [ -z "${QTWM_SESSION_BUS:-}" ] && command -v dbus-run-session >/dev/null; then
     export QTWM_SESSION_BUS=1
     exec dbus-run-session -- "$0" "$@"
+fi
+
+# Dark mode that doesn't depend on environment inheritance. Single-instance apps (xfce4-terminal,
+# Thunar, GNOME Terminal) run every later window from the first instance's environment, and
+# D-Bus-activated ones take the bus's environment, so GTK_THEME alone gets lost along some launch
+# paths. XSETTINGS is per X display, so every GTK app on this display sees it however it was
+# started, and the desktop login's display isn't touched.
+if [ "${QTWM_DARK:-1}" != 0 ]; then
+    if command -v dbus-update-activation-environment >/dev/null; then
+        # The session's own bus only (no --systemd: the systemd user manager is shared with the desktop).
+        dbus-update-activation-environment GTK_THEME ADW_DEBUG_COLOR_SCHEME QT_QPA_PLATFORMTHEME GDK_BACKEND QT_QPA_PLATFORM XDG_SESSION_TYPE 2>/dev/null
+    fi
+    if ! command -v xsettingsd >/dev/null; then
+        [ -n "${QTWM_LOG:-}" ] && echo "qtwm-session: xsettingsd not installed; GTK dark mode depends on GTK_THEME reaching each app" >> "$QTWM_LOG"
+    elif ! pgrep -u "$(id -u)" -f "xsettingsd.*qtwm-xsettingsd-${DISPLAY#:}" >/dev/null; then
+        xs_conf="${XDG_RUNTIME_DIR:-/tmp}/qtwm-xsettingsd-${DISPLAY#:}.conf"
+        printf 'Net/ThemeName "%s"\n' "$QTWM_GTK_THEME" > "$xs_conf"
+        xsettingsd -c "$xs_conf" >/dev/null 2>&1 &
+    fi
 fi
 
 # qtwm has no launcher yet, so start a terminal alongside it.

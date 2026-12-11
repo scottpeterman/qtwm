@@ -19,5 +19,5 @@ target_compile_definitions(qtwm PRIVATE QTWM_VERSION="${PROJECT_VERSION}")
 #   cmake --install build --prefix /usr/local
 include(GNUInstallDirs)
 install(TARGETS qtwm RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(PROGRAMS scripts/qtwm-session DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(PROGRAMS scripts/qtwm-session scripts/qtwm-gtk-theme DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/qtwm.desktop DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/xsessions)

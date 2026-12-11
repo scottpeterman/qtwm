@@ -1,6 +1,6 @@
 # qtwm status
 
-Last updated 2026-12-11. qtwm 0.2.0 plus everything merged through PR #8.
+Last updated 2026-12-11. qtwm 0.2.0 plus everything merged through PR #10.
 
 ## Where it stands
 
@@ -35,57 +35,31 @@ menu entries, and the session wrapper's private D-Bus bus.
 - The full `startx` chain reproduced with `xinit` and `scripts/qtwm-session` (see
   README-Claude-Sandbox.md): the dark-mode variables reach the startup xterm and every program qtwm
   launches.
+- The `qtwm-dark` GTK theme renders in Xvfb on GTK 3.24.41, and `qtwm-session` starts `xsettingsd` with it
+  once per display.
 
-## Open issue: dark mode doesn't reach apps on the HP
+## Resolved: dark mode didn't reach apps on the HP
 
-**Symptom.** In a `startx` session on the HP, Thunar and xfce4-terminal come up light. Running
-`export GTK_THEME=Adwaita:dark` in a terminal and starting `thunar` from that same terminal (after
-`thunar -q`) makes it dark. So GTK and the theme work; the variable isn't reaching the apps.
+**Symptom.** In a `startx` session on the HP, Thunar and xfce4-terminal came up light, without
+`GTK_THEME` in their environment.
 
-**What the HP has shown so far** (before PR #8 was merged):
+**Fix (PR #10).** Confirmed on the HP: with `xsettingsd` installed, Thunar and xfce4-terminal come up
+dark. `qtwm-session` now sets the theme through XSETTINGS as well as `GTK_THEME`. XSETTINGS belongs to the
+X display, so every GTK app on it reads the theme however it was started. The HP was missing
+`xsettingsd`; the session script now logs a line when it isn't installed.
 
-- `~/.xinitrc` is correct: it exports `GTK_THEME=Adwaita:dark` and execs `scripts/qtwm-session`.
-- A shell in the session had `QTWM_SESSION_BUS=1` and the session's private bus address, but an empty
-  `GTK_THEME`. Its parent terminal's environment had no `GTK_THEME` either.
-- Thunar (pid 49128) and xfce4-terminal (pid 48684) were on the session's private bus and `DISPLAY=:2`,
-  without `GTK_THEME`.
-- No shell startup file sets or clears `GTK_THEME` (checked `~/.bashrc`, `~/.profile`,
-  `~/.bash_profile`, `/etc/bash.bashrc`, `/etc/environment`, `/etc/profile.d/*`).
+**Why the environment alone wasn't enough.** xfce4-terminal and Thunar are single-instance: every later
+window, and every shell a terminal opens, comes from the first instance's environment. D-Bus-activated
+apps take the bus's environment instead of the caller's. The exact process that dropped `GTK_THEME` on
+the HP was never pinned down. It wasn't Qt's GTK platform theme, which doesn't set or unset `GTK_THEME`,
+and it wasn't xfce4-terminal or Thunar, which don't unset it either.
 
-**Fixed along the way, but not the cause on the HP:**
-
-- PR #7: single-instance apps were handing their windows to copies on the desktop login's D-Bus bus.
-  The session now has its own bus.
-- PR #8: qtwm launched programs with its live environment and loaded Qt's GTK theme plugin into
-  itself. It now launches with a snapshot taken at start-up and doesn't load the plugin. Still light
-  on the HP after this.
-
-**Not yet known:** which process in the chain loses `GTK_THEME`. The sandbox can't reproduce it (the
-same chain keeps the variable there), so the remaining differences are the HP's newer Qt, GTK and
-D-Bus, and whatever launched the light apps.
-
-**Next checks, on the HP, in the qtwm session:**
-
-1. Confirm the running qtwm is the PR #8 build and what it captured:
-   `grep "launch environment" ~/qtwm.log | tail -1`
-2. Start `thunar &` from a fresh terminal, then trace where the variable disappears. This lists Thunar
-   and each parent up to xinit, with each one's `GTK_THEME`:
-
-   ```bash
-   p=$(pgrep -n thunar); { while [ "$p" -gt 1 ]; do echo "$p $(cat /proc/$p/comm) GTK_THEME=$(tr '\0' '\n' </proc/$p/environ 2>/dev/null | sed -n 's/^GTK_THEME=//p')"; p=$(awk '{print $4}' /proc/$p/stat); done; } > ~/env-chain.txt
-   ```
-
-   The first process without the variable is the one dropping it. `/proc/PID/environ` shows a process's
-   environment as it started, so a process that has it in `/proc` but launched a child without it
-   changed its own environment while running.
-3. Repeat step 2 for a terminal opened with Super+Return and for the startup xterm, to see whether the
-   two launch paths differ.
-
-**Workaround until then:** `export GTK_THEME=Adwaita:dark` in the terminal you launch apps from.
+**Also in PR #10.** The `qtwm-dark` GTK theme (`scripts/qtwm-gtk-theme`): Adwaita-dark recolored to the
+frame palette, navy backgrounds and cyan accents. `QTWM_GTK_THEME` picks another theme.
 
 ## Backlog
 
-- Resolve the dark-mode issue above.
+- Theme the selection highlight in the full frame cyan with dark selected text, as qtwm's own menus do.
 - Parentless dialogs (Zenity's question dialog) open at the cascade position with a 1 px border; decide
   whether to center small parentless windows.
 - `apps.sh`: optionally ignore GLib-CRITICAL lines printed in an app's first second (Mousepad 0.7 prints
@@ -106,6 +80,8 @@ D-Bus, and whatever launched the light apps.
 | #6 | Dark mode for apps in `qtwm-session` (GTK, libadwaita, Qt) |
 | #7 | `qtwm-session` runs the session on its own D-Bus bus |
 | #8 | qtwm launches programs with its start-up environment and doesn't load the GTK theme plugin; smoke.sh screenshot checks wait for a finished file |
+| #9 | Docs: status, open dark-mode issue, sandbox lessons |
+| #10 | Dark mode through XSETTINGS (`xsettingsd`) as well as `GTK_THEME`; the `qtwm-dark` GTK theme generated from the installed GTK |
 
 Before the PRs: the initial 0.1.0 (HUD and porthole frames, EWMH basics, client-side-decorated apps,
 transient dialogs, fullscreen and maximize, decision log) and the session wrapper that pins toolkits to

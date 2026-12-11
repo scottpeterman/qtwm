@@ -5,8 +5,10 @@ Last updated 2026-12-11. qtwm 0.2.0 plus everything merged through PR #11.
 ## Where it stands
 
 qtwm runs as a real session on bare Xorg (started with `startx` from a text console) on an HP laptop
-running Ubuntu 26.04, and nested in Xephyr or Xvfb for development and tests. It is a proof of concept
-that is usable day to day for terminals, file managers, editors and browsers.
+running Ubuntu 26.04, and nested in Xephyr or Xvfb for development and tests. On the HP it is now a
+working desktop: a wallpaper, the dark `qtwm-dark` theme in GTK apps, and xfce4-panel with a task list and
+a launcher dock, around the HUD and porthole frames. Still a proof of concept, but usable day to day for
+terminals, file managers, editors, system monitors and Chrome.
 
 ### Verified on real hardware (HP, Ubuntu 26.04)
 
@@ -28,18 +30,49 @@ qtwm's).
 Also confirmed by hand on the HP: HUD and porthole frames, xfce4-screenshooter, the screenshot keys'
 menu entries, and the session wrapper's private D-Bus bus.
 
+Confirmed by hand on the HP after PRs #10 and #11:
+
+| Feature | Result |
+|---|---|
+| Dark mode | Thunar and xfce4-terminal dark once `xsettingsd` was installed; `qtwm-dark` theme in place of Adwaita-dark |
+| Wallpaper | A JPEG from `~/.config/qtwm/qtwm.conf`, `mode=fill`, applied with Reload wallpaper |
+| xfce4-panel | Started from `~/.config/qtwm/autostart`: default top bar (applications menu, task list of every framed window, clock) and the bottom launcher dock; launchers start apps framed |
+| Google Chrome | Framed with its own profile (`--user-data-dir=~/chrome-qtwm`). With your desktop's profile, Chrome hands the window to the desktop's running Chrome instead |
+| Firefox (snap) | Doesn't start: see Known issues |
+
 ### Verified in the sandbox only (Xvfb, Qt 6.4)
 
-- `tests/smoke.sh`: 30/30, including Print and Alt+Print screenshots.
+- `tests/smoke.sh`: 32/32, including Print and Alt+Print screenshots, the `WM_S0` owner and the published
+  wallpaper pixmap.
 - `tests/apps.sh`: 67/67 with all eight apps.
 - The full `startx` chain reproduced with `xinit` and `scripts/qtwm-session` (see
   README-Claude-Sandbox.md): the dark-mode variables reach the startup xterm and every program qtwm
   launches.
 - Wallpaper (fill and fit) and xfce4-panel 4.18's default configuration under qtwm on a private bus: both
   panels map as docks, the top one's strut is honored, and the panel finds qtwm through `WM_S0` without
-  waiting. `tests/smoke.sh` 32/32.
+  waiting.
 - The `qtwm-dark` GTK theme renders in Xvfb on GTK 3.24.41, and `qtwm-session` starts `xsettingsd` with it
   once per display.
+
+## Known issues
+
+- **Firefox as a snap doesn't start in the session.** `snap run` asks the systemd user manager, over the
+  session bus, to put the app in its own `snap.firefox.firefox-*.scope`. The session's private bus has no
+  systemd on it, so the scope isn't made and snap-confine refuses: "is not a snap cgroup for tag
+  snap.firefox.firefox". Untested workaround: create the scope on the user bus and run Firefox with the
+  session's bus and its own profile:
+
+  ```bash
+  DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus" systemd-run --user --scope -q --unit="snap.firefox.firefox-$(cat /proc/sys/kernel/random/uuid).scope" env DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" firefox --profile "$HOME/ff-qtwm" --no-remote &
+  ```
+
+  Fallback: Firefox from Mozilla's APT repository instead of the snap.
+- **No keyring in the session.** The private bus has no Secret Service, so Chrome logs
+  `org.freedesktop.portal.Secret` errors and keeps saved passwords in its basic store, obfuscated rather
+  than encrypted with the login keyring. Fine for a test profile. Likely fix: start `gnome-keyring-daemon`
+  from `~/.config/qtwm/autostart`, which then needs unlocking since the session has no PAM login.
+- **Browsers share profiles with the desktop login.** Chrome and Firefox lock their profile and hand new
+  windows to a copy already running on the desktop. Give each its own profile in the qtwm session.
 
 ## Resolved: dark mode didn't reach apps on the HP
 
@@ -60,6 +93,15 @@ and it wasn't xfce4-terminal or Thunar, which don't unset it either.
 **Also in PR #10.** The `qtwm-dark` GTK theme (`scripts/qtwm-gtk-theme`): Adwaita-dark recolored to the
 frame palette, navy backgrounds and cyan accents. `QTWM_GTK_THEME` picks another theme.
 
+## Next session
+
+Pick up from here:
+
+1. Try the Firefox workaround above on the HP. If snap-confine accepts the scope, wrap it and the Chrome
+   profile in `scripts/qtwm-run`; if not, switch to Mozilla's APT Firefox and document that.
+2. Keyring: `gnome-keyring-daemon` from autostart, and how it gets unlocked without a PAM login.
+3. Then the backlog below.
+
 ## Backlog
 
 - Theme the selection highlight in the full frame cyan with dark selected text, as qtwm's own menus do.
@@ -69,8 +111,10 @@ frame palette, navy backgrounds and cyan accents. `QTWM_GTK_THEME` picks another
   two at start-up with a fresh config).
 - Compositing (picom) for antialiased shaped edges and translucency.
 - Remember frame style (HUD or porthole) across a qtwm restart.
-- Firefox as a snap doesn't start on the session's private bus (`snap run` can't create its systemd scope);
-  workaround under test: create the scope with `systemd-run --user --scope` on the user bus.
+- Firefox snap and keyring (see Known issues); then `scripts/qtwm-run` wrappers so panel launchers start
+  `chrome` and `firefox` with their own profiles.
+- A menu plugin or launcher config in `autostart.example` tuned to qtwm (the default panel's Log Out action
+  expects xfce4-session).
 - Keyboard focus that follows the mouse, aspect-ratio hints, a top-edge resize on the HUD frame.
 
 ## History

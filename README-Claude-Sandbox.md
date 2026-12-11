@@ -146,3 +146,16 @@ not changes it made to itself afterwards.
   be checked on real hardware (`tests/browsers.sh`).
 - Real-hardware sessions (`startx`, login-screen session) can't be tested. Xvfb covers all of the
   window-manager logic.
+
+## Session lessons (2026-12-11)
+
+- **Opening PRs:** `gh pr create` fails here (GraphQL is blocked). Use the REST API:
+  `gh api repos/scottpeterman/qtwm/pulls -f title='...' -f head=BRANCH -f base=main -F body=@body.md`.
+- **Background jobs in test scripts:** a bare `wait` also waits for a backgrounded Xvfb and hangs the
+  command. Wait on the PID you need (`wait $PID`), and wrap test clients in `timeout`.
+- **xfce4-panel under qtwm:** `apt-get install -y --no-install-recommends xfce4-panel xfconf`, run inside
+  `dbus-run-session` (xfconfd is D-Bus activated), and copy `/etc/xdg/xfce4/panel/default.xml` to
+  `$HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml` first to skip the first-start dialog.
+  Check `_NET_WORKAREA` on root for the top bar's strut, and `panel.log` for "No window manager
+  registered" (gone since qtwm claims `WM_S0`).
+- **Snap apps** can't be tested here: there's no snapd.

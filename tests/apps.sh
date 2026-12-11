@@ -33,6 +33,19 @@ shift 2 2>/dev/null || shift $#
 APPS=("$@")
 [ ${#APPS[@]} -eq 0 ] && APPS=(xterm xfce4-terminal gnome-terminal konsole alacritty mousepad thunar zenity)
 
+# The test display and X11-only toolkits. This must come before the D-Bus re-exec below: the private
+# bus daemon, and every service it starts on an app's behalf (the desktop portal that shows GTK4 file
+# choosers, GNOME Terminal's server), takes its environment from here. Set afterwards, those services
+# would still see your desktop's DISPLAY and Wayland socket and open their windows there.
+export DISPLAY=:$DNUM
+unset WAYLAND_DISPLAY
+export XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb MOZ_ENABLE_WAYLAND=0 ELECTRON_OZONE_PLATFORM_HINT=x11
+export NO_AT_BRIDGE=1 SHELL=${SHELL:-/bin/bash}
+case "${LANG:-}" in *UTF-8*|*utf8*) ;; *) export LANG=C.UTF-8 LC_ALL=C.UTF-8 ;; esac
+# Apps show their own file choosers and dialogs instead of asking the desktop portal to (GTK4 and
+# GTK3 respectively), so the windows under test are the app's own.
+export GDK_DEBUG=no-portals GTK_USE_PORTAL=0
+
 # Re-run inside a private D-Bus session: without it, GNOME Terminal, Thunar and friends hand the request
 # to copies already running on your desktop's session bus and the window opens there instead.
 if [ -z "${QTWM_APPS_INNER:-}" ]; then
@@ -40,11 +53,6 @@ if [ -z "${QTWM_APPS_INNER:-}" ]; then
     QTWM_APPS_INNER=1 exec dbus-run-session -- "$0" "$QTWM" "$DNUM" "${APPS[@]}" 2> >(grep -v '^dbus-daemon\[' >&2)
 fi
 
-export DISPLAY=:$DNUM
-unset WAYLAND_DISPLAY
-export XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb MOZ_ENABLE_WAYLAND=0 ELECTRON_OZONE_PLATFORM_HINT=x11
-export NO_AT_BRIDGE=1 SHELL=${SHELL:-/bin/bash}
-case "${LANG:-}" in *UTF-8*|*utf8*) ;; *) export LANG=C.UTF-8 LC_ALL=C.UTF-8 ;; esac
 
 for t in Xvfb xdpyinfo xdotool xprop xwininfo wmctrl; do
     command -v "$t" >/dev/null || { echo "missing tool: $t"; exit 2; }
@@ -254,7 +262,13 @@ adopt() {
     PIDS+=($(cat "$OUT/$1.pid" 2>/dev/null))
     NAMES+=("$1")
 }
-nowindow() { bad "$1: window appeared" "no new active window within 15 s of starting: $2"; }
+nowindow() {
+    local n hint=
+    for n in "${NAMES[@]}"; do
+        [ "$(cat "$OUT/$n.rc" 2>/dev/null)" = 0 ] && hint+=$'\n'"$n exited normally (status 0) without ever showing a window on $DISPLAY: its window most likely opened on another display, e.g. through a desktop portal or a copy of the app that was already running."
+    done
+    bad "$1: window appeared" "no new active window within 15 s of starting: $2$hint"
+}
 
 # Checks every managed window gets: listed, Normal, on screen, client placed where its extents say.
 framed() {

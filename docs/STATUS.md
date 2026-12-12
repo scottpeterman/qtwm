@@ -35,7 +35,7 @@ Confirmed by hand on the HP after PRs #10 and #11:
 | Feature | Result |
 |---|---|
 | Dark mode | Thunar and xfce4-terminal dark once `xsettingsd` was installed; `qtwm-dark` theme in place of Adwaita-dark |
-| Wallpaper | A JPEG from `~/.config/qtwm/qtwm.conf`, `mode=fill`, applied with Reload wallpaper |
+| Wallpaper | A JPEG from `~/.config/qtwm/qtwm.conf`, `mode=fill`, applied with Reload settings (was Reload wallpaper) |
 | xfce4-panel | Started from `~/.config/qtwm/autostart`: default top bar (applications menu, task list of every framed window, clock) and the bottom launcher dock; launchers start apps framed |
 | Google Chrome | Framed with its own profile (`--user-data-dir=~/chrome-qtwm`). With your desktop's profile, Chrome hands the window to the desktop's running Chrome instead |
 | Firefox (snap) | Doesn't start: see Known issues |
@@ -53,6 +53,9 @@ Confirmed by hand on the HP after PRs #10 and #11:
   waiting.
 - The `qtwm-dark` GTK theme renders in Xvfb on GTK 3.24.41, and `qtwm-session` starts `xsettingsd` with it
   once per display.
+- Frame styles and palettes (PR #13): the HUD (active and inactive) and porthole frames are pixel-identical
+  to before the refactor in `tests/frames.sh` shots, three runs out of three. `tests/frames.sh --sheet`
+  renders both styles in all four palettes. Not yet tried on the HP.
 
 ## Known issues
 
@@ -100,7 +103,10 @@ Pick up from here:
 1. Try the Firefox workaround above on the HP. If snap-confine accepts the scope, wrap it and the Chrome
    profile in `scripts/qtwm-run`; if not, switch to Mozilla's APT Firefox and document that.
 2. Keyring: `gnome-keyring-daemon` from autostart, and how it gets unlocked without a PAM login.
-3. Then the backlog below.
+3. Frame styles, second PR: a Bulkhead style (beveled corners, double-line frame) and the HUD-panel
+   style from the reference image, minimize / maximize / restore / close buttons on every style that
+   suits them, button hover, and double-click to maximize instead of stepping through shapes.
+4. Then the backlog below.
 
 ## Backlog
 
@@ -110,7 +116,9 @@ Pick up from here:
 - `apps.sh`: optionally ignore GLib-CRITICAL lines printed in an app's first second (Mousepad 0.7 prints
   two at start-up with a fresh config).
 - Compositing (picom) for antialiased shaped edges and translucency.
-- Remember frame style (HUD or porthole) across a qtwm restart.
+- Remember each window's frame style across a qtwm restart (the default style and palette are in
+  `qtwm.conf` now).
+- A `qtwm-light` GTK theme that switches with the light frame palette.
 - Firefox snap and keyring (see Known issues); then `scripts/qtwm-run` wrappers so panel launchers start
   `chrome` and `firefox` with their own profiles.
 - A menu plugin or launcher config in `autostart.example` tuned to qtwm (the default panel's Log Out action
@@ -132,6 +140,8 @@ Pick up from here:
 | #9 | Docs: status, open dark-mode issue, sandbox lessons |
 | #10 | Dark mode through XSETTINGS (`xsettingsd`) as well as `GTK_THEME`; the `qtwm-dark` GTK theme generated from the installed GTK |
 | #11 | Wallpaper, `WM_S0` manager selection, `~/.config/qtwm/autostart` (xfce4-panel example) |
+| #12 | Docs: status after testing on the HP |
+| #13 | Frame styles and palettes: `FrameStyle` classes in `src/frame_styles.cpp`, cyan / amber / CRT green / light palettes, `[frames]` in `qtwm.conf`, Frame shape and Frame colors menus, `tests/frames.sh` |
 
 Before the PRs: the initial 0.1.0 (HUD and porthole frames, EWMH basics, client-side-decorated apps,
 transient dialogs, fullscreen and maximize, decision log) and the session wrapper that pins toolkits to

@@ -11,7 +11,7 @@ find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
 
-add_executable(qtwm src/main.cpp)
+add_executable(qtwm src/main.cpp src/frame_styles.cpp)
 target_link_libraries(qtwm PRIVATE Qt6::Widgets PkgConfig::XCB)
 target_compile_definitions(qtwm PRIVATE QTWM_VERSION="${PROJECT_VERSION}")
 

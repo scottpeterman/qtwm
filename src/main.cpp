@@ -2,12 +2,13 @@
 // Raw XCB does the window-manager work (redirect, reparent, focus, ICCCM/EWMH);
 // Qt widgets are the frames, so all decoration is QPainter + a shaped mask.
 //
-// Frame styles:
-//   Chamfer  - HUD-style rectangular frame with a title bar (default)
-//   Porthole - circular frame; client is the square inscribed in the circle
-//   (double-click the frame to switch between those two)
-//   Bare     - 1 px border only, for apps that draw their own title bar (CSD / Motif no-decor)
-//   Fullscreen / maximized / snapped / minimized are states on top of any of these.
+// Frame styles (frame_styles.cpp) set the shape; palettes set the colors. [frames] in qtwm.conf picks
+// the default style and the palette; the window menu changes one window's style, the desktop menu the palette.
+//   hud      - HUD-style rectangular frame with a title bar (default)
+//   porthole - circular frame; client is the square inscribed in the circle
+//   (double-click the frame to step to the next style)
+// Bare frames (1 px border only) are for apps that draw their own title bar (CSD / Motif no-decor).
+// Fullscreen / maximized / snapped / minimized are states on top of any of these.
 
 #include <QApplication>
 #include <QWidget>
@@ -32,6 +33,8 @@
 #include <QtGui/qguiapplication_platform.h>
 
 #include <xcb/xcb.h>
+
+#include "frame_styles.h"
 
 #ifndef QTWM_VERSION
 #define QTWM_VERSION "dev"
@@ -81,16 +84,6 @@ static void qtMessageToLog(QtMsgType, const QMessageLogContext &, const QString 
 }
 
 // ---- geometry -------------------------------------------------------------
-constexpr int BORDER  = 8;   // HUD frame: side + bottom frame width
-constexpr int TITLE   = 26;  // HUD frame: title bar height (client sits below it)
-constexpr int TL_CH   = 12;  // HUD frame: top-left corner cut
-constexpr int TR_CH   = 14;  // HUD frame: top-right corner cut
-constexpr int BOT_CH  = 10;  // HUD frame: bottom corner cuts
-constexpr int TR_BAND = 22;  // HUD frame: width of the filled top-right block holding the close X
-constexpr int NOTCH   = 3;   // HUD frame: depth of the dip in the top edge
-constexpr int GRIP    = 18;  // HUD frame: length of the corner resize zones along the edges
-constexpr int RIM     = 8;   // porthole: gap between client corners and the circle edge
-constexpr int MIN_D   = 220; // porthole: minimum diameter
 constexpr int MIN_W   = 120; // smallest client width/height a drag-resize will produce
 constexpr int MIN_H   = 60;
 
@@ -416,13 +409,19 @@ static void launch(QStringList argv)
 // pseudo-transparent panels and terminals can use it. qtwm keeps the pixmap until it replaces it.
 static xcb_pixmap_t gWallPixmap = 0;
 
-static QString wallpaperSetting(const char *env, const char *key, const QString &fallback)
+// A qtwm.conf value ("group/key"); a non-empty environment variable overrides it.
+static QString confSetting(const char *env, const QString &key, const QString &fallback)
 {
     QString v = qEnvironmentVariable(env);
     if (!v.isEmpty())
         return v;
     QSettings s(QDir::homePath() + "/.config/qtwm/qtwm.conf", QSettings::IniFormat);
-    return s.value(QString("wallpaper/") + key, fallback).toString();
+    return s.value(key, fallback).toString();
+}
+
+static QString wallpaperSetting(const char *env, const char *key, const QString &fallback)
+{
+    return confSetting(env, QString("wallpaper/") + key, fallback);
 }
 
 static void applyWallpaper()
@@ -502,22 +501,22 @@ static void applyWallpaper()
 class WM;
 
 // ---- frame ----------------------------------------------------------------
-class Frame : public QWidget
+// The decoration window around one client. Everything shape-specific is asked of the FrameStyle
+// (frame_styles.cpp); colors come from the WM's current Palette.
+class Frame : public QWidget, public FrameDirs
 {
 public:
-    enum Shape { Chamfer, Porthole };
-    // _NET_WM_MOVERESIZE directions; edge drags on our own frame use the same values.
-    enum Dir { TopLeft = 0, Top, TopRight, Right, BottomRight, Bottom, BottomLeft, Left, Move = 8 };
-
-    Frame(WM *wm, xcb_window_t client, bool bare)
+    Frame(WM *wm, xcb_window_t client, bool bare, const FrameStyle *style)
         : QWidget(nullptr, Qt::Window | Qt::FramelessWindowHint | Qt::X11BypassWindowManagerHint | Qt::WindowDoesNotAcceptFocus),
-          wm(wm), client(client), bare(bare)
+          wm(wm), client(client), bare(bare), style(style)
     {
         setAttribute(Qt::WA_ShowWithoutActivating);
         setMouseTracking(true);  // resize cursors on the frame edges
     }
 
     bool decorated() const { return !bare && !fullscreen; }
+    // The client keeps a square aspect in this frame (porthole).
+    bool squareFrame() const { return decorated() && style->squareAspect(); }
 
     // Where the client sits inside this frame, for the current style, state and size.
     QRect clientRect() const
@@ -526,10 +525,7 @@ public:
             return rect();
         if (bare)
             return rect().adjusted(1, 1, -1, -1);
-        if (shape == Chamfer)
-            return {BORDER, TITLE, width() - 2 * BORDER, height() - TITLE - BORDER};
-        int s = sideForDiameter(width());
-        return {(width() - s) / 2, (height() - s) / 2, s, s};
+        return style->clientRect(size());
     }
 
     // Frame size needed to hold a client of the given size.
@@ -539,26 +535,19 @@ public:
             return size();
         if (bare)
             return {cw + 2, ch + 2};
-        if (shape == Chamfer)
-            return {cw + 2 * BORDER, ch + TITLE + BORDER};
-        int d = diameterForSide(std::max(cw, ch));
-        return {d, d};
+        return style->frameSizeFor({cw, ch});
     }
 
     void applyMask()
     {
-        if (!decorated()) {
+        if (decorated())
+            setMask(style->mask(size()));
+        else
             clearMask();
-        } else if (shape == Chamfer) {
-            QPolygon tri;  // detached accent triangle in the bottom-left corner
-            tri << QPoint(0, height()) << QPoint(0, height() - 5) << QPoint(5, height());
-            setMask(QRegion(hudOutline(0)).united(QRegion(tri)));
-        } else {
-            setMask(QRegion(rect(), QRegion::Ellipse));
-        }
     }
 
-    void toggleShape();
+    void setStyle(const FrameStyle *s);  // keeps the frame centered; a square style squares the client
+    void cycleStyle();                   // the next style in frameStyles()
     void startDrag(int dir, QPoint globalStart);  // used by _NET_WM_MOVERESIZE and Super+drag
 
     WM *wm;
@@ -578,7 +567,7 @@ public:
     SizeHints hints;
     std::vector<uint32_t> extraStates;  // _NET_WM_STATE atoms we keep but don't act on (modal, skip-taskbar...)
     QRect fsRestore, maxRestore, snapRestore;
-    Shape shape = Chamfer;
+    const FrameStyle *style;
 
     static Qt::CursorShape cursorFor(int dir)
     {
@@ -606,59 +595,16 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *e) override;
 
 private:
-    static int sideForDiameter(int d) { return std::max(1, int(std::floor((d / 2.0 - RIM) * M_SQRT2))); }
-    static int diameterForSide(int s) { return std::max(MIN_D, 2 * (int(std::ceil(s / M_SQRT2)) + RIM) + 1); }
-
-    // HUD outline inset by d px: four 45-degree corner cuts and a shallow dip in the top edge.
-    // k nudges the cut so an inset line stays parallel to the outer one.
-    QPolygon hudOutline(int d) const
-    {
-        int w = width() - 1, h = height() - 1, k = int(d * 0.414);
-        int n1 = int(width() * 0.44), n2 = int(width() * 0.53);
-        QPolygon p;
-        p << QPoint(TL_CH + k, d)
-          << QPoint(n1, d) << QPoint(n1 + NOTCH, d + NOTCH) << QPoint(n2 - NOTCH, d + NOTCH) << QPoint(n2, d)
-          << QPoint(w - TR_CH - k, d) << QPoint(w - d, TR_CH + k)
-          << QPoint(w - d, h - BOT_CH - k) << QPoint(w - BOT_CH - k, h - d)
-          << QPoint(BOT_CH + k, h - d) << QPoint(d, h - BOT_CH - k)
-          << QPoint(d, TL_CH + k);
-        return p;
-    }
-
-    QRect closeRect() const
-    {
-        if (!decorated())
-            return {};
-        if (shape == Chamfer)
-            return {width() - 19, 6, 14, 14};  // over the X in the filled top-right block
-        QRect cr = clientRect();
-        int band = height() - cr.bottom();
-        return {width() / 2 - 7, cr.bottom() + band / 2 - 9, 14, 14};
-    }
+    FrameButton buttonAt(QPoint p) const { return decorated() ? style->buttonAt(size(), p) : FrameButton::None; }
+    void pressButton(FrameButton b);
 
     // Which drag a press at p starts: a resize direction, or Move.
     int hitTest(QPoint p) const
     {
         if (!decorated() || hints.fixed())
             return Move;
-        if (shape == Porthole)
-            return p.x() > clientRect().right() ? BottomRight : Move;
-        const bool l = p.x() < BORDER, r = p.x() >= width() - BORDER, b = p.y() >= height() - BORDER;
-        if ((b && p.x() >= width() - GRIP) || (r && p.y() >= height() - GRIP))
-            return BottomRight;
-        if ((b && p.x() < GRIP) || (l && p.y() >= height() - GRIP))
-            return BottomLeft;
-        if (b)
-            return Bottom;
-        if (r && p.y() >= TITLE)
-            return Right;
-        if (l && p.y() >= TITLE)
-            return Left;
-        return Move;
+        return style->hitTest(size(), p);
     }
-
-    void paintChamfer(QPainter &p, const QColor &bg, const QColor &line);
-    void paintPorthole(QPainter &p, const QColor &bg, const QColor &line);
 
     bool dragging = false;
     bool grabbed = false;
@@ -666,6 +612,20 @@ private:
     QPoint dragStart;
     QRect startGeom;
 };
+
+// ---- menus in the frame palette ---------------------------------------------
+// Fusion plus a style sheet keeps qtwm's menus the same whatever Qt theme the session sets for apps
+// (qtwm-session points Qt at the GTK theme in dark mode).
+static void applyMenuStyle(const Palette &p)
+{
+    const FrameColors &a = p.active;
+    qApp->setStyleSheet(QString("QMenu { background: %1; color: %2; border: 1px solid %2; padding: 3px; }"
+                                "QMenu::item { padding: 4px 18px 4px 14px; }"
+                                "QMenu::item:selected { background: %2; color: %1; }"
+                                "QMenu::item:disabled { color: %3; }"
+                                "QMenu::separator { height: 1px; background: %4; margin: 3px 6px; }")
+                            .arg(a.bg.name(), a.line.name(), p.inactive.line.name(), a.dim.name()));
+}
 
 // ---- window manager -------------------------------------------------------
 class WM : public QAbstractNativeEventFilter
@@ -677,6 +637,38 @@ public:
     std::vector<xcb_window_t> mru;          // most recently focused first: Alt+Tab and focus fallback
     Frame *active = nullptr;
     xcb_window_t checkWindow = XCB_NONE;
+
+    // Frame look: the style new windows get, and the colors of every frame (and of qtwm's menus).
+    const FrameStyle *defaultStyle = frameStyles().front();
+    const Palette *palette = &framePalettes().front();
+
+    // Where a window goes when it is maximized or snapped in a style that can't fill the screen (porthole).
+    const FrameStyle *rectStyle() const { return defaultStyle->canMaximize() ? defaultStyle : frameStyles().front(); }
+
+    // [frames] style= and palette= in qtwm.conf; QTWM_FRAME_STYLE / QTWM_FRAME_PALETTE override them.
+    // The palette applies to every frame at once, the style to windows managed from then on.
+    void loadFrameSettings()
+    {
+        const QString sid = confSetting("QTWM_FRAME_STYLE", "frames/style", "hud");
+        const QString pid = confSetting("QTWM_FRAME_PALETTE", "frames/palette", "cyan");
+        if (const FrameStyle *st = frameStyle(sid))
+            defaultStyle = st;
+        else
+            wmlog("frames: unknown style '%s', keeping %s", sid.toUtf8().constData(), defaultStyle->id());
+        const Palette *pal = framePalette(pid);
+        if (!pal)
+            wmlog("frames: unknown palette '%s', keeping %s", pid.toUtf8().constData(), palette->id);
+        setPalette(pal ? pal : palette);
+        wmlog("frames: style=%s palette=%s", defaultStyle->id(), palette->id);
+    }
+
+    void setPalette(const Palette *p)
+    {
+        palette = p;
+        applyMenuStyle(*p);
+        for (Frame *f : std::as_const(frames))
+            f->update();
+    }
 
     // Panels (_NET_WM_WINDOW_TYPE_DOCK) and the screen edges they reserve.
     struct Strut { int side; QRect area; };  // side: 0 left, 1 right, 2 top, 3 bottom
@@ -1012,8 +1004,11 @@ public:
             if (wantsNoDecorations(e->window))
                 setProp32(e->window, A.NET_FRAME_EXTENTS, XCB_ATOM_CARDINAL, {1, 1, 1, 1});
             else
+            {
+                const QMargins m = defaultStyle->extents();
                 setProp32(e->window, A.NET_FRAME_EXTENTS, XCB_ATOM_CARDINAL,
-                          {uint32_t(BORDER), uint32_t(BORDER), uint32_t(TITLE), uint32_t(BORDER)});
+                          {uint32_t(m.left()), uint32_t(m.right()), uint32_t(m.top()), uint32_t(m.bottom())});
+            }
             xcb_flush(C);
             return true;
         }
@@ -1150,7 +1145,7 @@ public:
         int x = g->x, y = g->y, cw = g->width, ch = g->height;
         free(g);
 
-        auto *f = new Frame(this, w, wantsNoDecorations(w));
+        auto *f = new Frame(this, w, wantsNoDecorations(w), defaultStyle);
         f->title = clientTitle(w);
         auto tf = readProp32(w, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WINDOW, 1);
         if (!tf.empty())
@@ -1348,7 +1343,7 @@ public:
         int nx = (mask & XCB_CONFIG_WINDOW_X) ? x - off.x() : f->x();
         int ny = (mask & XCB_CONFIG_WINDOW_Y) ? y - off.y() : f->y();
         QRect area = workArea(screenAt(QPoint(nx, ny) + QPoint(f->width() / 2, f->height() / 2)));
-        QSize fs = fitTo(f->frameSizeFor(c.width(), c.height()), f->decorated() && f->shape == Frame::Porthole, area);
+        QSize fs = fitTo(f->frameSizeFor(c.width(), c.height()), f->squareFrame(), area);
         f->setGeometry(nx, ny, fs.width(), fs.height());
         placeClient(f);
     }
@@ -1385,7 +1380,8 @@ public:
         if (on) {
             f->maxRestore = f->snapped ? f->snapRestore : f->geometry();
             f->snapped = false;
-            f->shape = Frame::Chamfer;  // a screen-filling porthole isn't useful
+            if (!f->style->canMaximize())
+                f->style = rectStyle();
             f->maximized = true;
             if (!f->fullscreen)
                 f->setGeometry(wa);
@@ -1411,7 +1407,8 @@ public:
         if (!f->snapped)
             f->snapRestore = f->geometry();
         f->snapped = true;
-        f->shape = Frame::Chamfer;
+        if (!f->style->canMaximize())
+            f->style = rectStyle();
         int half = wa.width() / 2;
         QRect g = side < 0 ? QRect(wa.left(), wa.top(), half, wa.height())
                            : QRect(wa.left() + half, wa.top(), wa.width() - half, wa.height());
@@ -1721,9 +1718,19 @@ public:
                     !f->fullscreen && !f->hints.fixed());
         addMenuItem(m, f->fullscreen ? "Leave fullscreen" : "Fullscreen", w,
                     [this](Frame *c) { setFullscreen(c, !c->fullscreen); });
-        if (!f->bare)
-            addMenuItem(m, f->shape == Frame::Chamfer ? "Porthole frame" : "HUD frame", w,
-                        [](Frame *c) { c->toggleShape(); }, !f->maximized && !f->fullscreen && !f->snapped);
+        if (!f->bare) {
+            QMenu *shapes = m->addMenu("Frame shape");
+            shapes->setEnabled(!f->maximized && !f->fullscreen && !f->snapped);
+            for (const FrameStyle *st : frameStyles()) {
+                QAction *a = shapes->addAction(st->name());
+                a->setCheckable(true);
+                a->setChecked(st == f->style);
+                QObject::connect(a, &QAction::triggered, [this, w, st] {
+                    if (Frame *c = frames.value(w))
+                        c->setStyle(st);
+                });
+            }
+        }
         addMenuItem(m, f->above ? "Always on top: on" : "Always on top: off", w,
                     [this](Frame *c) { setAbove(c, !c->above); });
         m->addSeparator();
@@ -1759,7 +1766,21 @@ public:
                          [this] { QTimer::singleShot(MENU_CLOSE_MS, [this] { screenshot(nullptr); }); });
         QObject::connect(m->addAction(QString("Screenshot in %1 s").arg(SHOT_DELAY_MS / 1000)), &QAction::triggered,
                          [this] { QTimer::singleShot(SHOT_DELAY_MS, [this] { screenshot(nullptr); }); });
-        QObject::connect(m->addAction("Reload wallpaper"), &QAction::triggered, [] { applyWallpaper(); });
+        QMenu *colors = m->addMenu("Frame colors");
+        for (const Palette &pal : framePalettes()) {
+            QAction *a = colors->addAction(pal.name);
+            a->setCheckable(true);
+            a->setChecked(&pal == palette);
+            const Palette *pp = &pal;
+            QObject::connect(a, &QAction::triggered, [this, pp] {
+                wmlog("frames: palette=%s (menu)", pp->id);
+                setPalette(pp);
+            });
+        }
+        QObject::connect(m->addAction("Reload settings"), &QAction::triggered, [this] {
+            applyWallpaper();
+            loadFrameSettings();
+        });
         m->addSeparator();
         QObject::connect(m->addAction("Exit qtwm"), &QAction::triggered, [] { QCoreApplication::quit(); });
         wmlog("root menu at %d,%d", at.x(), at.y());
@@ -1981,7 +2002,7 @@ public:
             QTimer::singleShot(SHOT_DELAY_MS, [this] { screenshot(nullptr); });
             break;
         case Act::Close: if (f) close(f); break;
-        case Act::Menu: if (f) showWindowMenu(f, f->pos() + QPoint(TL_CH + 4, TITLE)); break;
+        case Act::Menu: if (f) showWindowMenu(f, f->pos() + QPoint(16, f->clientRect().top())); break;
         case Act::Fullscreen: if (f) setFullscreen(f, !f->fullscreen); break;
         case Act::SnapLeft: if (f) snap(f, -1); break;
         case Act::SnapRight: if (f) snap(f, 1); break;
@@ -2095,21 +2116,20 @@ public:
     }
 };
 
-// ---- frame shape toggle ---------------------------------------------------
-void Frame::toggleShape()
+// ---- frame style ----------------------------------------------------------
+void Frame::setStyle(const FrameStyle *s)
 {
-    if (!decorated() || maximized || snapped)
+    if (!decorated() || maximized || snapped || s == style)
         return;
     QRect cr = clientRect();
     QPoint center = geometry().center();
     int cw = cr.width(), ch = cr.height();
-    if (shape == Chamfer) {
-        shape = Porthole;
-        int s = (cw + ch) / 2;  // square client: average the old sides
-        cw = ch = s;
-    } else {
-        shape = Chamfer;
+    if (s->squareAspect() && !style->squareAspect()) {
+        int side = (cw + ch) / 2;  // square client: average the old sides
+        cw = ch = side;
     }
+    wmlog("style 0x%x %s -> %s", client, style->id(), s->id());
+    style = s;
     QRect g(QPoint(0, 0), frameSizeFor(cw, ch));
     g.moveCenter(center);
     g.moveTopLeft(QPoint(std::max(0, g.left()), std::max(0, g.top())));  // keep it on screen
@@ -2119,120 +2139,47 @@ void Frame::toggleShape()
     update();
 }
 
+void Frame::cycleStyle()
+{
+    const auto &all = frameStyles();
+    auto it = std::find(all.begin(), all.end(), style);
+    setStyle(it == all.end() || std::next(it) == all.end() ? all.front() : *std::next(it));
+}
+
 // ---- frame painting -------------------------------------------------------
 void Frame::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    const QColor bg   = active ? QColor(0x14, 0x1b, 0x24) : QColor(0x17, 0x1b, 0x21);
-    const QColor line = active ? QColor(0x22, 0xc4, 0xf0) : QColor(0x4a, 0x68, 0x7a);
+    const FrameColors &c = wm->palette->colors(active);
     if (fullscreen) {
         p.fillRect(rect(), Qt::black);
     } else if (bare) {
-        p.fillRect(rect(), bg);
-        p.setPen(line);
+        p.fillRect(rect(), c.bg);
+        p.setPen(c.line);
         p.drawRect(rect().adjusted(0, 0, -1, -1));
-    } else if (shape == Chamfer) {
-        paintChamfer(p, bg, line);
     } else {
-        paintPorthole(p, bg, line);
+        FrameLook look;
+        look.size = size();
+        look.active = active;
+        look.maximized = maximized;
+        look.title = title;
+        look.font = font();
+        look.c = c;
+        style->paint(p, look);
     }
 }
 
-void Frame::paintChamfer(QPainter &p, const QColor &bg, const QColor &line)
+void Frame::pressButton(FrameButton b)
 {
-    const int w = width() - 1, h = height() - 1;
-    const QColor dim = active ? QColor(0x1d, 0x5a, 0x73) : QColor(0x2a, 0x36, 0x40);
-    p.fillRect(rect(), bg);
-    p.setRenderHint(QPainter::Antialiasing, false);
-
-    // Inner dim line, broken into segments along the top and bottom.
-    p.setPen(QPen(dim, 1));
-    p.setBrush(Qt::NoBrush);
-    p.drawPolygon(hudOutline(5));
-    p.fillRect(QRect(int(w * 0.28), 0, int(w * 0.30), 12), bg);      // top gap (through the notch)
-    p.fillRect(QRect(int(w * 0.16), h - 9, int(w * 0.24), 6), bg);   // bottom gap
-    p.setPen(QPen(dim, 2));                                            // heavier top-left run
-    p.drawLine(TL_CH + 6, 6, int(w * 0.25), 6);
-
-    // Bright outer stroke, 2 px.
-    p.setPen(QPen(line, 2, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
-    p.drawPolygon(hudOutline(1));
-
-    // Thick accent along the top-left cut: down the left edge and along the top.
-    p.setPen(QPen(line, 4, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
-    p.drawPolyline(QPolygon() << QPoint(2, int(h * 0.45)) << QPoint(2, TL_CH + 1)
-                              << QPoint(TL_CH + 1, 2) << QPoint(TL_CH + 34, 2));
-
-    // Filled top-right block with a dark close X in it.
-    p.setPen(Qt::NoPen);
-    p.setBrush(line);
-    p.drawPolygon(QPolygon() << QPoint(w - TR_CH - TR_BAND, 0) << QPoint(w - TR_CH, 0)
-                             << QPoint(w, TR_CH) << QPoint(w, TR_CH + TR_BAND));
-    p.setPen(QPen(bg, 2, Qt::SolidLine, Qt::FlatCap));
-    const QPoint xc(w - 11, 13);
-    p.drawLine(xc + QPoint(-4, -4), xc + QPoint(4, 4));
-    p.drawLine(xc + QPoint(4, -4), xc + QPoint(-4, 4));
-
-    // Detached accent triangle in the bottom-left corner.
-    p.setPen(Qt::NoPen);
-    p.setBrush(line);
-    p.drawPolygon(QPolygon() << QPoint(0, h + 1) << QPoint(0, h - 4) << QPoint(5, h + 1));
-
-    // Title.
-    QFont f = font();
-    f.setBold(true);
-    f.setPointSize(9);
-    p.setFont(f);
-    p.setPen(line);
-    int tx = TL_CH + 10, tw = (w - TR_CH - TR_BAND - 10) - tx;
-    p.drawText(QRect(tx, 5, tw, TITLE - 6), Qt::AlignVCenter | Qt::AlignLeft,
-               p.fontMetrics().elidedText(title, Qt::ElideRight, tw));
-}
-
-void Frame::paintPorthole(QPainter &p, const QColor &bg, const QColor &line)
-{
-    p.fillRect(rect(), bg);
-    p.setRenderHint(QPainter::Antialiasing, true);  // inside the mask, so smoothing is safe
-    const QPointF c(width() / 2.0, height() / 2.0);
-    const double r = width() / 2.0;
-
-    p.setPen(QPen(line, 1.2));
-    p.setBrush(Qt::NoBrush);
-    p.drawEllipse(c, r - 2, r - 2);  // double ring
-    p.drawEllipse(c, r - 5, r - 5);
-
-    // Rivets around the rim, skipping the four diagonals where the client's corners sit.
-    p.setBrush(line);
-    p.setPen(Qt::NoPen);
-    const double half = clientRect().width() / 2.0;
-    for (int i = 0; i < 24; ++i) {
-        double rad = qDegreesToRadians(i * 15.0);
-        double cs = std::cos(rad), sn = std::sin(rad);
-        double edge = half / std::max(std::abs(cs), std::abs(sn));  // client edge along this ray
-        double gap = (r - 6) - edge;
-        if (gap < 10 || i == 6 || i == 18)  // near a client corner, or where the close button / title sit
-            continue;
-        double rr = edge + gap / 2.0;
-        p.drawEllipse(QPointF(c.x() + rr * cs, c.y() + rr * sn), 1.8, 1.8);
+    switch (b) {
+    case FrameButton::Close: wm->close(this); break;
+    case FrameButton::Minimize: wm->iconify(this); break;
+    case FrameButton::Maximize:
+        if (!hints.fixed())
+            wm->setMaximized(this, !maximized);
+        break;
+    case FrameButton::None: break;
     }
-
-    // Title in the top band, close button in the bottom band.
-    QRect cr = clientRect();
-    p.setPen(line);
-    p.setBrush(Qt::NoBrush);
-    QFont f = font();
-    f.setBold(true);
-    f.setPointSize(9);
-    p.setFont(f);
-    int tw = cr.width() - 20;
-    p.drawText(QRect(cr.left() + 10, 0, tw, cr.top()).adjusted(0, int(cr.top() * 0.35), 0, 0),
-               Qt::AlignHCenter | Qt::AlignTop, p.fontMetrics().elidedText(title, Qt::ElideRight, tw));
-
-    p.setRenderHint(QPainter::Antialiasing, false);
-    QRect cb = closeRect();
-    p.drawRect(cb.adjusted(0, 0, -1, -1));
-    p.drawLine(cb.topLeft() + QPoint(3, 3), cb.bottomRight() - QPoint(4, 4));
-    p.drawLine(QPoint(cb.right() - 4, cb.top() + 3), QPoint(cb.left() + 3, cb.bottom() - 4));
 }
 
 // ---- frame mouse ----------------------------------------------------------
@@ -2271,8 +2218,8 @@ void Frame::mousePressEvent(QMouseEvent *e)
     }
     if (e->button() != Qt::LeftButton || fullscreen)
         return;
-    if (closeRect().contains(lp)) {
-        wm->close(this);
+    if (FrameButton b = buttonAt(lp); b != FrameButton::None) {
+        pressButton(b);
         return;
     }
     if (maximized)
@@ -2288,7 +2235,7 @@ void Frame::mouseMoveEvent(QMouseEvent *e)
 {
     if (!dragging) {  // hover: show which edge would resize
         QPoint lp = e->position().toPoint();
-        Qt::CursorShape c = (maximized || fullscreen || closeRect().contains(lp)) ? Qt::ArrowCursor : cursorFor(hitTest(lp));
+        Qt::CursorShape c = (maximized || fullscreen || buttonAt(lp) != FrameButton::None) ? Qt::ArrowCursor : cursorFor(hitTest(lp));
         if (cursor().shape() != c)
             setCursor(c);
         return;
@@ -2299,8 +2246,8 @@ void Frame::mouseMoveEvent(QMouseEvent *e)
         wm->sendConfigureNotify(this);
         return;
     }
-    if (decorated() && shape == Porthole) {
-        int dd = std::max(MIN_D, startGeom.width() + 2 * d.x());  // grow about the center
+    if (squareFrame()) {
+        int dd = std::max(style->minFrameSize().width(), startGeom.width() + 2 * d.x());  // grow about the center
         QRect g(0, 0, dd, dd);
         g.moveCenter(startGeom.center());
         setGeometry(g);
@@ -2346,8 +2293,8 @@ void Frame::mouseReleaseEvent(QMouseEvent *)
 void Frame::mouseDoubleClickEvent(QMouseEvent *e)
 {
     dragging = false;
-    if (e->button() == Qt::LeftButton && !closeRect().contains(e->position().toPoint()))
-        toggleShape();
+    if (e->button() == Qt::LeftButton && buttonAt(e->position().toPoint()) == FrameButton::None)
+        cycleStyle();
 }
 
 // ---- main -----------------------------------------------------------------
@@ -2355,6 +2302,16 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v"))) {
         printf("qtwm %s\n", QTWM_VERSION);
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "--list-styles")) {  // valid [frames] style= values
+        for (const FrameStyle *s : frameStyles())
+            printf("%s\n", s->id());
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "--list-palettes")) {  // valid [frames] palette= values
+        for (const Palette &p : framePalettes())
+            printf("%s\n", p.id);
         return 0;
     }
     if (const char *path = getenv("QTWM_LOG")) {
@@ -2376,11 +2333,7 @@ int main(int argc, char **argv)
     // Menus in the frame palette. Fusion keeps them looking the same whatever Qt theme the session
     // sets for apps (qtwm-session points Qt at the GTK theme in dark mode).
     app.setStyle("Fusion");
-    app.setStyleSheet("QMenu { background: #141b24; color: #22c4f0; border: 1px solid #22c4f0; padding: 3px; }"
-                      "QMenu::item { padding: 4px 18px 4px 14px; }"
-                      "QMenu::item:selected { background: #22c4f0; color: #141b24; }"
-                      "QMenu::item:disabled { color: #4a687a; }"
-                      "QMenu::separator { height: 1px; background: #1d5a73; margin: 3px 6px; }");
+    applyMenuStyle(framePalettes().front());  // replaced by the configured palette once the WM is up
 
     auto *x11 = app.nativeInterface<QNativeInterface::QX11Application>();
     if (!x11) {
@@ -2420,6 +2373,7 @@ int main(int argc, char **argv)
             wmlog("root: another program already takes desktop clicks; root menu disabled");
     }
     WM wm;
+    wm.loadFrameSettings();
     wm.publishEwmh();
     applyWallpaper();
     // Repaint the wallpaper when monitors come, go or change size (debounced: RandR changes arrive in bursts).

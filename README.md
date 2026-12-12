@@ -12,16 +12,19 @@ code rather than a theme format you have to fit inside.
 
 ![HUD frame and porthole frame](docs/screenshots/hud-and-porthole.png)
 
-It is one C++ file (`src/main.cpp`, about 1,200 lines). xterm, GTK apps and Google Chrome have all
+It is two C++ files: `src/main.cpp` for the window management and `src/frame_styles.cpp` for the frame
+shapes and colors. xterm, GTK apps and Google Chrome have all
 run under it on bare Xorg.
 
 ## Features
 
 - **HUD frame**: chamfered corners, a notched top edge, a filled close block and a double inner line.
-  Active and inactive windows use different palettes.
+  Active and inactive windows use different shades of the frame colors.
 - **Porthole frame**: double-click a frame to turn it into a circle. The client becomes the square
   inscribed in the circle; the rim carries the title, rivets and close button. Double-click again to
-  switch back.
+  switch back. Frame shape in the window menu picks a shape directly.
+- **Frame colors**: cyan (default), amber, CRT green, or light (black lines on white). Set in
+  `qtwm.conf` or switched live from the desktop menu; qtwm's own menus follow the frame colors.
 - **Real window shapes**: corner cuts and circles come from the X Shape extension, so the desktop
   shows through them and clicks pass to the window underneath.
 - **Apps that draw their own title bar** (GTK header bars, Chrome's tab strip) get a 1 px border
@@ -179,11 +182,11 @@ start-up programs" below).
 | Move | Drag the title bar (HUD) or the rim (porthole), or Super+left-drag anywhere |
 | Resize | Drag the left, right or bottom edge or a bottom corner (HUD), the right side of the rim (porthole), or Super+right-drag |
 | Close | The X in the top-right block (HUD) or at the bottom of the rim (porthole), or Alt+F4 |
-| HUD / porthole | Double-click the frame |
+| HUD / porthole | Double-click the frame (next shape), or Frame shape in the window menu |
 | Focus | Click anywhere in the window |
 | Switch windows | Alt+Tab, Alt+Shift+Tab; Escape while holding Alt cancels |
 | Window menu | Right-click the frame, or Alt+Space |
-| Desktop menu | Right-click the desktop: terminal, open windows, screenshots, Reload wallpaper, Exit |
+| Desktop menu | Right-click the desktop: terminal, open windows, screenshots, Frame colors, Reload settings, Exit |
 | Maximize / restore | Super+Up |
 | Snap to left / right half | Super+Left, Super+Right |
 | Step down | Super+Down: leaves fullscreen, then unmaximizes or unsnaps, then minimizes |
@@ -216,9 +219,28 @@ color=#0b1016
 | `mode` | `QTWM_WALLPAPER_MODE` | `fill` (default, crops to cover), `fit` (whole image, bars), `center`, `tile`, `stretch` |
 | `color` | `QTWM_BACKGROUND` | Background color, default `#0b1016`; shows around `fit` and `center` |
 
-After editing the file, choose Reload wallpaper in the desktop menu. The background is published as
+After editing the file, choose Reload settings in the desktop menu. The background is published as
 `_XROOTPMAP_ID`, so pseudo-transparent panels and terminals use it. Something else that sets the root
 background later (`feh --bg-fill`, `xsetroot`) wins until the next reload or monitor change.
+
+### Frame shape and colors
+
+```ini
+[frames]
+style=hud
+palette=cyan
+```
+
+| Key | Environment override | Values |
+|---|---|---|
+| `style` | `QTWM_FRAME_STYLE` | Shape for new windows: `hud` (default) or `porthole` |
+| `palette` | `QTWM_FRAME_PALETTE` | Colors for every frame and qtwm's menus: `cyan` (default), `amber`, `green`, `light` |
+
+`qtwm --list-styles` and `qtwm --list-palettes` print the valid values. Reload settings in the desktop
+menu applies the palette to every window at once and the style to windows opened afterwards. Frame
+colors in the desktop menu and Frame shape in the window menu change things for this session only;
+they don't write the file. The light palette only changes the frames: apps keep the GTK theme the
+session started with (`qtwm-dark` in dark mode).
 
 ### Panels and start-up programs
 
@@ -317,6 +339,16 @@ at it. Set `QTWM_APPS_OUT` to use another folder.
 less ~/qtwm-logs/apps-latest/report.md
 ```
 
+`tests/frames.sh` takes screenshots of frames for checking them by eye or comparing pixels between
+builds. With `--sheet` it shoots every style in every palette and assembles `contact-sheet.png`.
+
+```bash
+tests/frames.sh ./build/qtwm 59 /tmp/frames-before
+tests/frames.sh ./build/qtwm 59 /tmp/frames-after
+compare -metric AE /tmp/frames-before/default-a.png /tmp/frames-after/default-a.png null:
+tests/frames.sh --sheet ./build/qtwm 59 /tmp/frames
+```
+
 ## How it works
 
 - Qt already holds an XCB connection, so qtwm borrows it through `QNativeInterface::QX11Application`
@@ -328,8 +360,10 @@ less ~/qtwm-logs/apps-latest/report.md
   `SubstructureRedirect`, so a client's own resize and map requests still come to qtwm.
 - Key bindings are passive grabs on the root window, looked up from keysyms with the core keyboard
   mapping, so there's no dependency beyond libxcb. Layout changes (`MappingNotify`) regrab them.
-- `Frame::clientRect()` and `Frame::frameSizeFor()` are the only places that know the geometry of a
-  frame style. Adding a style means changing those two, the mask in `applyMask()`, and a paint function.
+- Everything shape-specific lives in a `FrameStyle` subclass in `src/frame_styles.cpp`: the client
+  rectangle, the frame size around a client, the mask, the buttons, the resize zones and the painting.
+  Styles draw with whatever `Palette` they're given and never pick colors. Adding a style means one
+  new class and an entry in `frameStyles()`.
 - Qt's high-DPI scaling is turned off so Qt widget coordinates and X pixel coordinates stay the same.
 
 ## Limitations

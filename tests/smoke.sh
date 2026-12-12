@@ -27,7 +27,7 @@ done
 # Wait up to $2 seconds for a command to succeed.
 waitfor() { local i; for ((i = 0; i < $2 * 5; i++)); do eval "$1" && return 0; sleep 0.2; done; return 1; }
 
-Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
+Xvfb "$DISPLAY" -noreset -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
 waitfor "xdpyinfo >/dev/null 2>&1" 10 || { echo "Xvfb did not start on $DISPLAY"; exit 2; }
 QTWM_LOG=$LOG QTWM_SHOTS=$SHOTS QTWM_TERMINAL="xterm -T launched -e sleep 600" "$QTWM" >/dev/null 2>&1 & WMPID=$!; PIDS+=($WMPID)
 waitfor "wmctrl -m >/dev/null 2>&1" 15

@@ -18,11 +18,19 @@ run under it on bare Xorg.
 
 ## Features
 
-- **HUD frame**: chamfered corners, a notched top edge, a filled close block and a double inner line.
-  Active and inactive windows use different shades of the frame colors.
-- **Porthole frame**: double-click a frame to turn it into a circle. The client becomes the square
-  inscribed in the circle; the rim carries the title, rivets and close button. Double-click again to
-  switch back. Frame shape in the window menu picks a shape directly.
+- **Four frame shapes**, picked per window from Frame shape in the window menu, with the default for new
+  windows set in `qtwm.conf`. Active and inactive windows use different shades of the frame colors.
+  - **HUD** (default): chamfered corners, a notched top edge, a double inner line, a filled close block
+    and a filled tab beside it for minimize and maximize.
+  - **Porthole**: a circle. The client becomes the square inscribed in it; the rim carries the title,
+    rivets, and round minimize and close buttons. A porthole can't fill the screen, so maximizing or
+    snapping one switches it to a rectangular frame, and restoring brings the porthole back.
+  - **Bulkhead**: beveled corners and a double line, with outlined square buttons in the title bar.
+  - **Tactical**: a sci-fi panel outline that steps in at the top-left, lower left and bottom, with solid
+    tabs on the edges; the top-right tab holds the buttons. The tabs and steps keep their size on any
+    window; only the straight runs between them stretch.
+- **Buttons**: minimize (triangle), maximize (square; two squares to restore) and close (X), lit up
+  under the pointer. A fixed-size window's maximize button is drawn dimmed and does nothing.
 - **Frame colors**: cyan (default), amber, CRT green, or light (black lines on white). Set in
   `qtwm.conf` or switched live from the desktop menu; qtwm's own menus follow the frame colors.
 - **Real window shapes**: corner cuts and circles come from the X Shape extension, so the desktop
@@ -179,15 +187,15 @@ start-up programs" below).
 
 | Action | How |
 |---|---|
-| Move | Drag the title bar (HUD) or the rim (porthole), or Super+left-drag anywhere |
-| Resize | Drag the left, right or bottom edge or a bottom corner (HUD), the right side of the rim (porthole), or Super+right-drag |
-| Close | The X in the top-right block (HUD) or at the bottom of the rim (porthole), or Alt+F4 |
-| HUD / porthole | Double-click the frame (next shape), or Frame shape in the window menu |
+| Move | Drag the title bar, or the rim of a porthole, or Super+left-drag anywhere |
+| Resize | Drag the left, right or bottom edge or a bottom corner, the right side of a porthole's rim, or Super+right-drag |
+| Minimize / maximize / close | The frame's buttons (a porthole has minimize and close), or the window menu, or Alt+F4 to close |
+| Maximize / restore | Double-click the frame, the maximize button, or Super+Up |
+| Frame shape | Frame shape in the window menu |
 | Focus | Click anywhere in the window |
 | Switch windows | Alt+Tab, Alt+Shift+Tab; Escape while holding Alt cancels |
 | Window menu | Right-click the frame, or Alt+Space |
 | Desktop menu | Right-click the desktop: terminal, open windows, screenshots, Frame colors, Reload settings, Exit |
-| Maximize / restore | Super+Up |
 | Snap to left / right half | Super+Left, Super+Right |
 | Step down | Super+Down: leaves fullscreen, then unmaximizes or unsnaps, then minimizes |
 | Fullscreen | Super+F |
@@ -233,7 +241,7 @@ palette=cyan
 
 | Key | Environment override | Values |
 |---|---|---|
-| `style` | `QTWM_FRAME_STYLE` | Shape for new windows: `hud` (default) or `porthole` |
+| `style` | `QTWM_FRAME_STYLE` | Shape for new windows: `hud` (default), `porthole`, `bulkhead`, `tactical` |
 | `palette` | `QTWM_FRAME_PALETTE` | Colors for every frame and qtwm's menus: `cyan` (default), `amber`, `green`, `light` |
 
 `qtwm --list-styles` and `qtwm --list-palettes` print the valid values. Reload settings in the desktop
@@ -339,8 +347,19 @@ at it. Set `QTWM_APPS_OUT` to use another folder.
 less ~/qtwm-logs/apps-latest/report.md
 ```
 
+`tests/buttons.sh` clicks the frame buttons in every style: hover repaints the button, minimize
+iconifies, maximize fills the screen and the same button restores the old geometry, double-click
+maximizes and restores (a porthole comes back as a porthole), and close closes the window. Name styles
+after the display number to test only those.
+
+```bash
+tests/buttons.sh ./build/qtwm 60
+tests/buttons.sh ./build/qtwm 60 tactical
+```
+
 `tests/frames.sh` takes screenshots of frames for checking them by eye or comparing pixels between
-builds. With `--sheet` it shoots every style in every palette and assembles `contact-sheet.png`.
+builds. With `--sheet` it shoots every style in every palette, with a button hovered, and assembles
+`contact-sheet.png`.
 
 ```bash
 tests/frames.sh ./build/qtwm 59 /tmp/frames-before
@@ -371,7 +390,7 @@ tests/frames.sh --sheet ./build/qtwm 59 /tmp/frames
 - **No built-in taskbar or launcher.** Use a panel (xfce4-panel, tint2, polybar) and a launcher (rofi,
   dmenu); see "Panels and start-up programs".
 - **One virtual desktop.**
-- **Top edge doesn't resize** on the HUD frame: it's the title bar. Use Super+right-drag near the top.
+- **Top edge doesn't resize** on the rectangular frames: it's the title bar. Use Super+right-drag near the top.
 - **Aspect-ratio hints are ignored**, and keyboard focus follows clicks only (no focus-follows-mouse).
 - **`_NET_WORKAREA` describes the primary monitor**, since EWMH has one work area per desktop.
 - **Frozen apps aren't detected**: Close asks politely; use Kill in the window menu for a hung app.

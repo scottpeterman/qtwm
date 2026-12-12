@@ -51,6 +51,7 @@ struct FrameLook
     QSize size;
     bool active = false;
     bool maximized = false;
+    bool canMaximize = true;  // false: the maximize button is drawn disabled (fixed-size window)
     QString title;
     QFont font;
     FrameColors c;

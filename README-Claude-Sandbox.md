@@ -45,6 +45,19 @@ display number; pick a free one.
 Give test xterms `-e sleep 600`: an interactive shell rewrites the title from its prompt, and the
 title is how the checks find windows.
 
+Start every test Xvfb with `-noreset`. Without it Xvfb resets whenever its last client disconnects, so
+the `xdpyinfo` used to wait for the server leaves it mid-reset and qtwm, started right after, sometimes
+fails with "could not connect to display" and aborts. The test scripts all do this.
+
+`smoke.sh` assumes the default HUD frame. Under `QTWM_FRAME_STYLE=porthole` two of its checks fail by
+design (the porthole keeps its client square, so exact-size checks can't match); the other styles pass.
+
+## Frame tests
+
+`tests/buttons.sh ./build/qtwm 60` clicks every frame button in every style; it finds the buttons from
+the "buttons 0x... frame=... close=x,y,w,h" lines in qtwm's log. `tests/frames.sh --sheet ./build/qtwm 59
+/tmp/frames` builds a contact sheet of every style in every palette; look at it after any drawing change.
+
 ## App test
 
 `tests/apps.sh` runs real terminals and GTK apps under qtwm (see README, Testing). To install the apps:

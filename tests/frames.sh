@@ -5,11 +5,12 @@
 # Usage: tests/frames.sh [path/to/qtwm] [display-number] [out-dir] [palette]
 #   One run takes two shots of the same two xterms:
 #     <out>/<palette>-a.png  "one" inactive, "two" active, both in the default frame style
-#     <out>/<palette>-b.png  "one" double-clicked (next style), active; "two" inactive
+#     <out>/<palette>-b.png  the same with the pointer over "two"'s first button (hover)
 #   palette is passed as QTWM_FRAME_PALETTE (empty: the configured/default palette).
 #
 # Usage: tests/frames.sh --sheet [path/to/qtwm] [display-number] [out-dir]
-#   Every style x palette, cropped to the windows, assembled into <out>/contact-sheet.png.
+#   Every style x palette, cropped to the windows, assembled into <out>/contact-sheet.png
+#   (the b shots, so each tile also shows a hovered button).
 set -u
 
 SHEET=0
@@ -37,7 +38,7 @@ XVFB=
 startx_() {
     # A previous server on this display may still be shutting down; xdpyinfo would find it, not ours.
     waitfor "[ ! -e /tmp/.X$DNUM-lock ]" 10 || { echo "display $DISPLAY is in use"; return 1; }
-    Xvfb "$DISPLAY" -screen 0 1280x800x24 >>"$OUT/xvfb.log" 2>&1 & XVFB=$!; PIDS+=($XVFB)
+    Xvfb "$DISPLAY" -noreset -screen 0 1280x800x24 >>"$OUT/xvfb.log" 2>&1 & XVFB=$!; PIDS+=($XVFB)
     waitfor "xdpyinfo >/dev/null 2>&1" 10 && kill -0 $XVFB 2>/dev/null || { echo "Xvfb did not start on $DISPLAY"; return 1; }
 }
 stopx_() { kill $XVFB 2>/dev/null; wait $XVFB 2>/dev/null; }
@@ -67,15 +68,17 @@ shoot() {
     xterm -T two -geometry 60x14+560+60 -e sleep 600 & local x2=$!
     local two; two=$(wid two); sleep 0.8
     import -window root "$OUT/$name-a.png"
-    # Double-click the frame above the client's top edge, left of center (title bar / upper rim).
-    # (xwininfo, not xdotool getwindowgeometry: xdotool adds the frame offset twice for reparented clients)
-    local X Y
-    X=$(xwininfo -id "$one" | awk '/Absolute upper-left X/ {print $NF}')
-    Y=$(xwininfo -id "$one" | awk '/Absolute upper-left Y/ {print $NF}')
-    xdotool mousemove $((X + 60)) $((Y - 6)) click --repeat 2 --delay 80 1
-    sleep 0.8
-    xdotool mousemove 1270 790
-    sleep 0.3
+    # Hover the first button (minimize, or the only one) of "two", from the boxes qtwm logs.
+    local hex line fx fy bx by bw bh
+    hex=$(printf '0x%x' "$two")
+    line=$(grep "buttons $hex " "$OUT/$name.log" | tail -1)
+    fx=$(sed -E 's/.* frame=[0-9]+x[0-9]+\+([0-9-]+)\+([0-9-]+).*/\1/' <<<"$line")
+    fy=$(sed -E 's/.* frame=[0-9]+x[0-9]+\+([0-9-]+)\+([0-9-]+).*/\2/' <<<"$line")
+    local box
+    box=$(grep -oE 'minimize=[0-9,]+' <<<"$line" || grep -oE 'close=[0-9,]+' <<<"$line")
+    IFS=, read -r bx by bw bh <<<"${box#*=}"
+    xdotool mousemove $((fx + bx + bw / 2)) $((fy + by + bh / 2))
+    sleep 0.5
     import -window root "$OUT/$name-b.png"
     kill $x1 $x2 2>/dev/null
     kill $WM 2>/dev/null; wait $WM 2>/dev/null
@@ -95,7 +98,7 @@ TILES=()
 for s in $STYLES; do
     for p in $PALETTES; do
         shoot "$s-$p" "$s" "$p" || exit 1
-        convert "$OUT/$s-$p-a.png" -crop 1060x560+20+0 +repage "$OUT/tile-$s-$p.png"
+        convert "$OUT/$s-$p-b.png" -crop 1060x560+20+0 +repage "$OUT/tile-$s-$p.png"
         TILES+=(-label "$s / $p" "$OUT/tile-$s-$p.png")
     done
 done

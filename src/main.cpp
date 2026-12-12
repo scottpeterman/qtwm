@@ -6,7 +6,9 @@
 // the default style and the palette; the window menu changes one window's style, the desktop menu the palette.
 //   hud      - HUD-style rectangular frame with a title bar (default)
 //   porthole - circular frame; client is the square inscribed in the circle
-//   (double-click the frame to step to the next style)
+//   bulkhead - beveled rectangular frame with a double line
+//   tactical - sci-fi panel frame: stepped double-line outline with solid tabs
+// Double-click a frame to maximize or restore it.
 // Bare frames (1 px border only) are for apps that draw their own title bar (CSD / Motif no-decor).
 // Fullscreen / maximized / snapped / minimized are states on top of any of these.
 
@@ -547,7 +549,6 @@ public:
     }
 
     void setStyle(const FrameStyle *s);  // keeps the frame centered; a square style squares the client
-    void cycleStyle();                   // the next style in frameStyles()
     void startDrag(int dir, QPoint globalStart);  // used by _NET_WM_MOVERESIZE and Super+drag
 
     WM *wm;
@@ -568,6 +569,33 @@ public:
     std::vector<uint32_t> extraStates;  // _NET_WM_STATE atoms we keep but don't act on (modal, skip-taskbar...)
     QRect fsRestore, maxRestore, snapRestore;
     const FrameStyle *style;
+    // The window's own style while maximized or snapped in another one (a porthole can't fill the
+    // screen); put back on restore.
+    const FrameStyle *styleRestore = nullptr;
+    FrameButton hover = FrameButton::None;  // button under the pointer
+
+    // A tiled window that's dragged or clicked becomes a normal window of its current size and style.
+    void leaveTile()
+    {
+        if (!snapped)
+            return;
+        snapped = false;
+        styleRestore = nullptr;
+    }
+
+    // "buttons 0x... style=hud frame=WxH+X+Y close=x,y,w,h ...": frame-relative button boxes, for tests.
+    void logButtons() const
+    {
+        if (!gLog || !decorated())
+            return;
+        QByteArray list;
+        for (const ButtonRect &b : style->buttons(size())) {
+            const char *n = b.kind == FrameButton::Close ? "close" : b.kind == FrameButton::Minimize ? "minimize" : "maximize";
+            list += QByteArray(" ") + n + "=" + QByteArray::number(b.rect.x()) + "," + QByteArray::number(b.rect.y()) + ","
+                    + QByteArray::number(b.rect.width()) + "," + QByteArray::number(b.rect.height());
+        }
+        wmlog("buttons 0x%x style=%s frame=%s%s", client, style->id(), rectStr(geometry()), list.constData());
+    }
 
     static Qt::CursorShape cursorFor(int dir)
     {
@@ -587,7 +615,13 @@ public:
     }
 
 protected:
-    void resizeEvent(QResizeEvent *) override { applyMask(); }
+    void resizeEvent(QResizeEvent *) override
+    {
+        applyMask();
+        if (!dragging)
+            logButtons();
+    }
+    void leaveEvent(QEvent *) override { setHover(FrameButton::None); }
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
@@ -595,7 +629,19 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *e) override;
 
 private:
-    FrameButton buttonAt(QPoint p) const { return decorated() ? style->buttonAt(size(), p) : FrameButton::None; }
+    // The button at p; a fixed-size window's maximize button is drawn disabled and doesn't count.
+    FrameButton buttonAt(QPoint p) const
+    {
+        FrameButton b = decorated() ? style->buttonAt(size(), p) : FrameButton::None;
+        return b == FrameButton::Maximize && hints.fixed() ? FrameButton::None : b;
+    }
+    void setHover(FrameButton b)
+    {
+        if (b != hover) {
+            hover = b;
+            update();
+        }
+    }
     void pressButton(FrameButton b);
 
     // Which drag a press at p starts: a resize direction, or Move.
@@ -1380,13 +1426,19 @@ public:
         if (on) {
             f->maxRestore = f->snapped ? f->snapRestore : f->geometry();
             f->snapped = false;
-            if (!f->style->canMaximize())
+            if (!f->style->canMaximize()) {
+                f->styleRestore = f->style;
                 f->style = rectStyle();
+            }
             f->maximized = true;
             if (!f->fullscreen)
                 f->setGeometry(wa);
         } else {
             f->maximized = false;
+            if (f->styleRestore) {
+                f->style = f->styleRestore;
+                f->styleRestore = nullptr;
+            }
             if (!f->fullscreen)
                 f->setGeometry(f->maxRestore);
         }
@@ -1407,8 +1459,10 @@ public:
         if (!f->snapped)
             f->snapRestore = f->geometry();
         f->snapped = true;
-        if (!f->style->canMaximize())
+        if (!f->style->canMaximize()) {
+            f->styleRestore = f->style;
             f->style = rectStyle();
+        }
         int half = wa.width() / 2;
         QRect g = side < 0 ? QRect(wa.left(), wa.top(), half, wa.height())
                            : QRect(wa.left() + half, wa.top(), wa.width() - half, wa.height());
@@ -1424,6 +1478,10 @@ public:
         if (!f->snapped)
             return;
         f->snapped = false;
+        if (f->styleRestore) {
+            f->style = f->styleRestore;
+            f->styleRestore = nullptr;
+        }
         f->setGeometry(f->snapRestore);
         f->applyMask();
         placeClient(f);
@@ -2139,13 +2197,6 @@ void Frame::setStyle(const FrameStyle *s)
     update();
 }
 
-void Frame::cycleStyle()
-{
-    const auto &all = frameStyles();
-    auto it = std::find(all.begin(), all.end(), style);
-    setStyle(it == all.end() || std::next(it) == all.end() ? all.front() : *std::next(it));
-}
-
 // ---- frame painting -------------------------------------------------------
 void Frame::paintEvent(QPaintEvent *)
 {
@@ -2165,6 +2216,8 @@ void Frame::paintEvent(QPaintEvent *)
         look.title = title;
         look.font = font();
         look.c = c;
+        look.hover = hover;
+        look.canMaximize = !hints.fixed();
         style->paint(p, look);
     }
 }
@@ -2195,7 +2248,7 @@ void Frame::startDrag(int dir, QPoint globalStart)
     wm->focus(this);
     if (maximized)  // dragging a maximized window un-maximizes it
         wm->setMaximized(this, false);
-    snapped = false;  // a dragged tile keeps its size but is a normal window again
+    leaveTile();  // a dragged tile keeps its size but is a normal window again
     dragging = true;
     dragDir = dir;
     dragStart = globalStart;
@@ -2224,7 +2277,7 @@ void Frame::mousePressEvent(QMouseEvent *e)
     }
     if (maximized)
         return;
-    snapped = false;
+    leaveTile();
     dragging = true;
     dragDir = hitTest(lp);
     dragStart = e->globalPosition().toPoint();
@@ -2233,9 +2286,11 @@ void Frame::mousePressEvent(QMouseEvent *e)
 
 void Frame::mouseMoveEvent(QMouseEvent *e)
 {
-    if (!dragging) {  // hover: show which edge would resize
+    if (!dragging) {  // hover: light up a button, or show which edge would resize
         QPoint lp = e->position().toPoint();
-        Qt::CursorShape c = (maximized || fullscreen || buttonAt(lp) != FrameButton::None) ? Qt::ArrowCursor : cursorFor(hitTest(lp));
+        const FrameButton b = buttonAt(lp);
+        setHover(b);
+        Qt::CursorShape c = (maximized || fullscreen || b != FrameButton::None) ? Qt::ArrowCursor : cursorFor(hitTest(lp));
         if (cursor().shape() != c)
             setCursor(c);
         return;
@@ -2262,7 +2317,9 @@ void Frame::mouseMoveEvent(QMouseEvent *e)
         const QSize deco = frameSizeFor(0, 0);
         int w = g.width() + (r ? d.x() : l ? -d.x() : 0);
         int h = g.height() + (b ? d.y() : t ? -d.y() : 0);
-        QSize c = hints.constrain(std::max(MIN_W, w - deco.width()), std::max(MIN_H, h - deco.height()));
+        const QSize minFrame = decorated() ? style->minFrameSize() : QSize(0, 0);
+        QSize c = hints.constrain(std::max({MIN_W, w - deco.width(), minFrame.width() - deco.width()}),
+                                  std::max({MIN_H, h - deco.height(), minFrame.height() - deco.height()}));
         QSize fs = c + deco;
         if (l)
             g.setLeft(g.right() - fs.width() + 1);
@@ -2281,9 +2338,11 @@ void Frame::mouseMoveEvent(QMouseEvent *e)
 
 void Frame::mouseReleaseEvent(QMouseEvent *)
 {
-    if (dragging)
+    if (dragging) {
         wm->sendConfigureNotify(this);
-    dragging = false;
+        dragging = false;
+        logButtons();
+    }
     if (grabbed) {
         releaseMouse();
         grabbed = false;
@@ -2293,8 +2352,8 @@ void Frame::mouseReleaseEvent(QMouseEvent *)
 void Frame::mouseDoubleClickEvent(QMouseEvent *e)
 {
     dragging = false;
-    if (e->button() == Qt::LeftButton && buttonAt(e->position().toPoint()) == FrameButton::None)
-        cycleStyle();
+    if (e->button() == Qt::LeftButton && !fullscreen && !hints.fixed() && buttonAt(e->position().toPoint()) == FrameButton::None)
+        wm->setMaximized(this, !maximized);
 }
 
 // ---- main -----------------------------------------------------------------

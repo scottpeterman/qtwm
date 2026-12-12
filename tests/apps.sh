@@ -240,7 +240,7 @@ start_qtwm() {
     waitfor "wmctrl -m >/dev/null 2>&1" 15
 }
 
-Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
+Xvfb "$DISPLAY" -noreset -screen 0 1280x800x24 >/dev/null 2>&1 & PIDS+=($!)
 waitfor "xdpyinfo >/dev/null 2>&1" 10 || { echo "Xvfb did not start on $DISPLAY"; exit 2; }
 start_qtwm || { echo "qtwm did not start, see $LOG and $OUT/qtwm.stderr"; exit 2; }
 

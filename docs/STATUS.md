@@ -1,6 +1,6 @@
 # qtwm status
 
-Last updated 2026-12-11. qtwm 0.2.0 plus everything merged through PR #14.
+Last updated 2026-12-11. qtwm 0.2.0 plus everything merged through PR #15.
 
 ## Where it stands
 
@@ -29,7 +29,8 @@ qtwm's).
 
 Also confirmed by hand on the HP: HUD and porthole frames, xfce4-screenshooter, the screenshot keys'
 menu entries, and the session wrapper's private D-Bus bus. After PR #13: the Frame shape and Frame colors
-menus.
+menus. After PR #14: the four shapes and their buttons; Tactical's lower-left edge was cut diagonally,
+fixed in PR #15.
 
 Confirmed by hand on the HP after PRs #10 and #11:
 
@@ -59,8 +60,7 @@ Confirmed by hand on the HP after PRs #10 and #11:
 - Frame buttons and the Bulkhead and Tactical styles (PR #14): `tests/buttons.sh` 44/44, twice (hover,
   minimize, maximize and restore by button and by double-click, porthole back as a porthole, close, in
   all four styles). `tests/smoke.sh` 32/32 under hud, bulkhead and tactical. A fixed-size window (min =
-  max size hints) gets a dimmed maximize button that ignores clicks and double-clicks. Not yet tried on
-  the HP.
+  max size hints) gets a dimmed maximize button that ignores clicks and double-clicks.
 
 ## Known issues
 
@@ -108,8 +108,7 @@ Pick up from here:
 1. Try the Firefox workaround above on the HP. If snap-confine accepts the scope, wrap it and the Chrome
    profile in `scripts/qtwm-run`; if not, switch to Mozilla's APT Firefox and document that.
 2. Keyring: `gnome-keyring-daemon` from autostart, and how it gets unlocked without a PAM login.
-3. Try PR #14 on the HP: the four shapes in each palette, the buttons, double-click maximize, and a
-   porthole maximized and restored.
+3. Check Tactical's lower-left corner on the HP after PR #15.
 4. Then the backlog below.
 
 ## Backlog
@@ -147,6 +146,7 @@ Pick up from here:
 | #12 | Docs: status after testing on the HP |
 | #13 | Frame styles and palettes: `FrameStyle` classes in `src/frame_styles.cpp`, cyan / amber / CRT green / light palettes, `[frames]` in `qtwm.conf`, Frame shape and Frame colors menus, `tests/frames.sh` |
 | #14 | Bulkhead and Tactical styles; minimize / maximize / restore / close buttons with hover on every style; double-click maximizes; a porthole comes back after maximize or snap; `tests/buttons.sh`; test Xvfb runs with `-noreset` |
+| #15 | Tactical: the lower-left edge below the left step is vertical again (a min/max mix-up cut it diagonally) |
 
 Before the PRs: the initial 0.1.0 (HUD and porthole frames, EWMH basics, client-side-decorated apps,
 transient dialogs, fullscreen and maximize, decision log) and the session wrapper that pins toolkits to

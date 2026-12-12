@@ -560,7 +560,7 @@ private:
         return QPolygon() << QPoint(0, S + C) << QPoint(C, S) << QPoint(tx, S) << QPoint(tx + S, 0)
                           << QPoint(w - C, 0) << QPoint(w, C) << QPoint(w, h - C) << QPoint(w - C, h)
                           << QPoint(bx + S, h) << QPoint(bx, h - S) << QPoint(S + C, h - S)
-                          << QPoint(S, h - S - C) << QPoint(S, std::max(ly + S, h - S - C)) << QPoint(0, ly);
+                          << QPoint(S, h - S - C) << QPoint(S, std::min(ly + S, h - S - C)) << QPoint(0, ly);
     }
 };
 
